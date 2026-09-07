@@ -142,19 +142,17 @@ export default function InboxRoute() {
                 <Text as="span" tone="subdued" variant="bodySm">
                   <b>23h 12m</b> left in the customer-service window · free-form replies allowed
                 </Text>
-                <InlineStack gap="200" blockAlign="center">
-                  <Box minWidth="100%">
-                    <TextField
-                      label=""
-                      labelHidden
-                      value={reply}
-                      onChange={setReply}
-                      placeholder="Write a reply…"
-                      autoComplete="off"
-                      connectedRight={<Button variant="primary">Send</Button>}
-                    />
-                  </Box>
-                </InlineStack>
+                <Box maxWidth="480px">
+                  <TextField
+                    label=""
+                    labelHidden
+                    value={reply}
+                    onChange={setReply}
+                    placeholder="Write a reply…"
+                    autoComplete="off"
+                    connectedRight={<Button variant="primary">Send</Button>}
+                  />
+                </Box>
               </BlockStack>
             </Box>
           </Card>

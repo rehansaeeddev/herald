@@ -67,8 +67,8 @@ export default function AutomationsRoute() {
     <Page
       title="Automations"
       subtitle="Messages that go out on their own when something happens in your store."
-      primaryAction={{ content: "New automation" }}
-      secondaryActions={[{ content: "Templates library" }]}
+      primaryAction={{ content: "New automation", url: "/app/automations/builder" }}
+      secondaryActions={[{ content: "Templates library", url: "/app/templates" }]}
     >
       <Layout>
         {AUTOMATIONS.map((a) => (

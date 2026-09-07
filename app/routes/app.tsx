@@ -21,7 +21,12 @@ export default function App() {
       <NavMenu>
         <Link to="/app" rel="home">Dashboard</Link>
         <Link to="/app/inbox">Inbox</Link>
+        <Link to="/app/contacts">Contacts</Link>
         <Link to="/app/automations">Automations</Link>
+        <Link to="/app/templates">Templates</Link>
+        <Link to="/app/campaigns">Campaigns</Link>
+        <Link to="/app/chatbot">AI Chatbot</Link>
+        <Link to="/app/analytics">Analytics</Link>
         <Link to="/app/settings">Settings</Link>
       </NavMenu>
       <Outlet />
