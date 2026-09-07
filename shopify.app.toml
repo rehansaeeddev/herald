@@ -1,0 +1,31 @@
+# Learn more about configuring your app at https://shopify.dev/docs/apps/tools/cli/configuration
+
+client_id = "5fe819b2ab5d72c8133e106bfb079c57"
+application_url = "https://container-oscar-striking-movements.trycloudflare.com"
+embedded = true
+name = "Herald"
+
+[access_scopes]
+# Learn more at https://shopify.dev/docs/apps/tools/cli/configuration#access_scopes
+scopes = ""
+
+[webhooks]
+api_version = "2026-10"
+
+  [[webhooks.subscriptions]]
+  uri = "/webhooks/app/scopes_update"
+  topics = [ "app/scopes_update" ]
+
+  [[webhooks.subscriptions]]
+  uri = "/webhooks/app/uninstalled"
+  topics = [ "app/uninstalled" ]
+
+[auth]
+redirect_urls = [
+  "https://container-oscar-striking-movements.trycloudflare.com/api/auth",
+  "https://container-oscar-striking-movements.trycloudflare.com/auth/callback",
+  "https://container-oscar-striking-movements.trycloudflare.com/auth/shopify/callback"
+]
+
+[build]
+automatically_update_urls_on_dev = false
