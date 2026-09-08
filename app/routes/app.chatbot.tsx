@@ -82,11 +82,9 @@ export default function ChatbotRoute() {
       { from: "business", text: greeting, time: "2:15 PM" },
       {
         from: "business",
-        text: "Yes — we ship to 40+ countries. Delivery takes 5–9 business days. Want a shipping quote for your country?",
+        text: "Yes — we ship to 40+ countries in 5–9 business days. Want a quote for your country?",
         time: "2:15 PM",
       },
-      { from: "customer", text: "Pakistan please", time: "2:16 PM" },
-      { from: "business", text: "Shipping to Pakistan is $4.99, free over $60. 🎉", time: "2:16 PM" },
     ];
   }, [tone]);
 
