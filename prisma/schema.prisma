@@ -5,14 +5,19 @@ generator client {
   provider = "prisma-client-js"
 }
 
-// Note that some adapters may set a maximum length for the String type by default, please ensure your strings are long
-// enough when changing adapters.
-// See https://www.prisma.io/docs/orm/reference/prisma-schema-reference#string for more information
+// SQLite for local dev. For production multi-tenant use, switch the provider to
+// "postgresql" — at which point the String enum fields below can become real
+// Prisma enums and the Json fields stay as-is. SQLite does not support Prisma
+// enums or scalar lists, so enum-like values are Strings (allowed values are
+// documented in comments) and lists/structured config use Json.
 datasource db {
   provider = "sqlite"
   url      = "file:dev.sqlite"
 }
 
+// ---------------------------------------------------------------------------
+// Shopify OAuth session (managed by @shopify/shopify-app-session-storage-prisma)
+// ---------------------------------------------------------------------------
 model Session {
   id                  String    @id
   shop                String
@@ -31,4 +36,292 @@ model Session {
   emailVerified       Boolean?  @default(false)
   refreshToken        String?
   refreshTokenExpires DateTime?
+}
+
+// ---------------------------------------------------------------------------
+// WhatsApp connection — one per shop. Holds the Meta Cloud API credentials.
+// ---------------------------------------------------------------------------
+model WhatsAppConnection {
+  id                    String    @id @default(cuid())
+  shop                  String    @unique
+  // status: "disconnected" | "pending" | "connected"
+  status                String    @default("disconnected")
+  // "embedded_signup" | "manual"
+  connectedVia          String?
+  phoneNumberId         String?
+  wabaId                String?
+  phoneNumber           String? // display, e.g. "+92 317 6683449"
+  displayName           String?
+  businessCategory      String?
+  timezone              String?
+  businessDescription   String?
+  // Encrypted at the application layer before it ever reaches the DB.
+  accessTokenEncrypted  String?
+  // 60-day token from Embedded Signup; a background job refreshes before this.
+  tokenExpiresAt        DateTime?
+  webhookVerifyToken    String?
+  // Consent / policy defaults applied to new automations.
+  requireOptIn          Boolean   @default(true)
+  allowUtility          Boolean   @default(true)
+  allowMarketing        Boolean   @default(true)
+  defaultLanguage       String    @default("en")
+  quietHours            String? // "22:00-08:00"
+  signatureVerification Boolean   @default(true)
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+}
+
+// ---------------------------------------------------------------------------
+// Contacts — customers the merchant can message.
+// ---------------------------------------------------------------------------
+model Contact {
+  id                String    @id @default(cuid())
+  shop              String
+  waId              String // WhatsApp id (digits, e.g. "923001234456")
+  name              String?
+  phone             String?
+  email             String?
+  optIn             Boolean   @default(false)
+  optInSource       String? // "checkout" | "manual" | "import" | "chat"
+  optInAt           DateTime?
+  shopifyCustomerId String?
+  ordersCount       Int       @default(0)
+  totalSpendCents   Int       @default(0)
+  tags              Json? // string[]
+  lastMessageAt     DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  conversations Conversation[]
+
+  @@unique([shop, waId])
+  @@index([shop])
+  @@index([shop, optIn])
+}
+
+// ---------------------------------------------------------------------------
+// Conversations — a message thread with one contact.
+// ---------------------------------------------------------------------------
+model Conversation {
+  id                 String    @id @default(cuid())
+  shop               String
+  contactId          String
+  contact            Contact   @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  // "open" | "snoozed" | "closed"
+  status             String    @default("open")
+  assignedToId       String?
+  unread             Boolean   @default(false)
+  lastMessagePreview String?
+  lastMessageAt      DateTime?
+  // End of the 24-hour customer-service window (free-form replies allowed).
+  windowExpiresAt    DateTime?
+  tags               Json? // string[]
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  messages Message[]
+
+  @@index([shop])
+  @@index([shop, status])
+  @@index([shop, unread])
+}
+
+// ---------------------------------------------------------------------------
+// Messages — individual WhatsApp messages within a conversation.
+// ---------------------------------------------------------------------------
+model Message {
+  id             String       @id @default(cuid())
+  shop           String
+  conversationId String
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  waMessageId    String? // Meta's "wamid..."
+  // "inbound" | "outbound"
+  direction      String
+  fromBot        Boolean      @default(false)
+  // "text" | "template" | "image" | "document" | "audio" | "interactive"
+  type           String       @default("text")
+  body           String?
+  templateName   String?
+  // "sent" | "delivered" | "read" | "failed" | "received"
+  status         String       @default("sent")
+  errorReason    String?
+  sentByUserId   String?
+  timestamp      DateTime     @default(now())
+
+  @@index([shop])
+  @@index([conversationId])
+  @@index([waMessageId])
+}
+
+// ---------------------------------------------------------------------------
+// Automations — triggered message sequences.
+// ---------------------------------------------------------------------------
+model Automation {
+  id           String    @id @default(cuid())
+  shop         String
+  name         String
+  // "transactional" | "recovery" | "custom"
+  category     String    @default("custom")
+  // "cart_abandoned" | "order_placed" | "order_fulfilled" | "order_delivered" | "back_in_stock" | "tagged_vip"
+  trigger      String
+  // "active" | "paused" | "draft"
+  status       String    @default("draft")
+  // Trigger conditions, audience, discount, frequency cap, skip rules.
+  config       Json?
+  sendsCount   Int       @default(0)
+  revenueCents Int       @default(0)
+  lastSentAt   DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  steps AutomationStep[]
+
+  @@index([shop])
+  @@index([shop, status])
+}
+
+// One message step inside an automation sequence.
+model AutomationStep {
+  id           String     @id @default(cuid())
+  automationId String
+  automation   Automation @relation(fields: [automationId], references: [id], onDelete: Cascade)
+  position     Int
+  templateName String?
+  // Minutes to wait after the previous step (or after trigger for step 1).
+  delayMinutes Int        @default(0)
+  body         String?
+  createdAt    DateTime   @default(now())
+
+  @@index([automationId])
+}
+
+// ---------------------------------------------------------------------------
+// Templates — WhatsApp message templates (mirror of Meta's template registry).
+// ---------------------------------------------------------------------------
+model Template {
+  id               String    @id @default(cuid())
+  shop             String
+  name             String
+  // "utility" | "marketing" | "authentication"
+  category         String    @default("utility")
+  language         String    @default("en")
+  // "approved" | "pending" | "rejected" | "paused"
+  status           String    @default("pending")
+  body             String
+  footer           String?
+  buttons          Json? // string[]
+  variablesExample Json? // string[] sample values for preview
+  metaTemplateId   String?
+  rejectionReason  String?
+  sendsCount       Int       @default(0)
+  lastUsedAt       DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  @@unique([shop, name, language])
+  @@index([shop])
+}
+
+// ---------------------------------------------------------------------------
+// Segments — reusable contact groups.
+// ---------------------------------------------------------------------------
+model Segment {
+  id          String   @id @default(cuid())
+  shop        String
+  name        String
+  // Condition tree used to recompute membership.
+  criteria    Json?
+  isSystem    Boolean  @default(false)
+  cachedCount Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  campaigns Campaign[]
+
+  @@index([shop])
+}
+
+// ---------------------------------------------------------------------------
+// Campaigns — one-off broadcasts to a segment.
+// ---------------------------------------------------------------------------
+model Campaign {
+  id             String    @id @default(cuid())
+  shop           String
+  name           String
+  // "draft" | "scheduled" | "sending" | "sent" | "failed"
+  status         String    @default("draft")
+  segmentId      String?
+  segment        Segment?  @relation(fields: [segmentId], references: [id], onDelete: SetNull)
+  templateName   String?
+  scheduledAt    DateTime?
+  sentAt         DateTime?
+  sentCount      Int       @default(0)
+  deliveredCount Int       @default(0)
+  repliedCount   Int       @default(0)
+  revenueCents   Int       @default(0)
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@index([shop])
+  @@index([shop, status])
+}
+
+// ---------------------------------------------------------------------------
+// Team members — agents who can log in and reply.
+// ---------------------------------------------------------------------------
+model TeamMember {
+  id        String   @id @default(cuid())
+  shop      String
+  name      String
+  email     String
+  // "owner" | "admin" | "agent"
+  role      String   @default("agent")
+  // "active" | "invited" | "disabled"
+  status    String   @default("invited")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([shop, email])
+  @@index([shop])
+}
+
+// ---------------------------------------------------------------------------
+// Activity log — audit trail of sends, replies, and system events.
+// ---------------------------------------------------------------------------
+model ActivityEvent {
+  id        String   @id @default(cuid())
+  shop      String
+  // "send" | "reply" | "template" | "webhook" | "system"
+  category  String
+  // "success" | "info" | "attention" | "critical"
+  tone      String   @default("info")
+  text      String
+  meta      Json?
+  createdAt DateTime @default(now())
+
+  @@index([shop])
+  @@index([shop, category])
+  @@index([shop, createdAt])
+}
+
+// ---------------------------------------------------------------------------
+// Chatbot config — one per shop.
+// ---------------------------------------------------------------------------
+model ChatbotConfig {
+  id             String   @id @default(cuid())
+  shop           String   @unique
+  enabled        Boolean  @default(false)
+  botName        String   @default("Herald Assistant")
+  // "friendly" | "professional" | "playful" | "concise"
+  tone           String   @default("friendly")
+  language       String   @default("en")
+  // "sales" | "support" | "hybrid"
+  role           String   @default("hybrid")
+  systemPrompt   String?
+  // Which customer data the bot may read: string[] of "orders"|"shipping"|"returns"
+  dataAccess     Json?
+  escalateOnAsk  Boolean  @default(true)
+  escalateOnFail Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
 }

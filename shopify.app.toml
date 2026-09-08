@@ -1,16 +1,20 @@
 # Learn more about configuring your app at https://shopify.dev/docs/apps/tools/cli/configuration
 
 client_id = "5fe819b2ab5d72c8133e106bfb079c57"
-application_url = "https://container-oscar-striking-movements.trycloudflare.com"
-embedded = true
 name = "Herald"
+application_url = "https://preferences-congratulations-restaurant-ascii.trycloudflare.com"
+embedded = true
 
-[access_scopes]
-# Learn more at https://shopify.dev/docs/apps/tools/cli/configuration#access_scopes
-scopes = ""
+[build]
+automatically_update_urls_on_dev = true
 
 [webhooks]
 api_version = "2026-10"
+
+  [webhooks.privacy_compliance]
+  customer_deletion_url = "/webhooks/customers/redact"
+  customer_data_request_url = "/webhooks/customers/data_request"
+  shop_deletion_url = "/webhooks/shop/redact"
 
   [[webhooks.subscriptions]]
   uri = "/webhooks/app/scopes_update"
@@ -20,12 +24,13 @@ api_version = "2026-10"
   uri = "/webhooks/app/uninstalled"
   topics = [ "app/uninstalled" ]
 
+[access_scopes]
+# Learn more at https://shopify.dev/docs/apps/tools/cli/configuration#access_scopes
+scopes = ""
+
 [auth]
 redirect_urls = [
-  "https://container-oscar-striking-movements.trycloudflare.com/api/auth",
-  "https://container-oscar-striking-movements.trycloudflare.com/auth/callback",
-  "https://container-oscar-striking-movements.trycloudflare.com/auth/shopify/callback"
+  "https://preferences-congratulations-restaurant-ascii.trycloudflare.com/api/auth",
+  "https://preferences-congratulations-restaurant-ascii.trycloudflare.com/auth/callback",
+  "https://preferences-congratulations-restaurant-ascii.trycloudflare.com/auth/shopify/callback"
 ]
-
-[build]
-automatically_update_urls_on_dev = false

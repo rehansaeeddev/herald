@@ -1,88 +1,178 @@
 import type { LoaderFunctionArgs } from "@remix-run/node";
+import { useLoaderData } from "@remix-run/react";
 import {
   Badge,
+  BlockStack,
+  Box,
+  Button,
   Card,
-  IndexTable,
+  ChoiceList,
+  DataTable,
+  InlineStack,
   Layout,
   Page,
+  Select,
   Text,
+  TextField,
 } from "@shopify/polaris";
+import { useState } from "react";
 
 import { authenticate } from "../shopify.server";
+import { SectionHeading } from "../components/SectionHeading";
+import { WhatsAppPreview } from "../components/WhatsAppPreview";
+import { useAppToast } from "../hooks/useAppToast";
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   await authenticate.admin(request);
-  return null;
+  return {
+    campaigns: [
+      ["Eid Sale · Weekend Blast", "Sent", "3,214", "72.1%", "24.2%", "$8,420"],
+      ["New Arrivals · Kids Edit", "Scheduled", "—", "—", "—", "—"],
+      ["VIP · Early Access", "Draft", "—", "—", "—", "—"],
+      ["Winter Restock", "Sent", "1,842", "68.4%", "18.9%", "$3,110"],
+    ],
+    segments: [
+      { label: "All opted-in customers · 4,128", value: "all" },
+      { label: "VIP customers · 214", value: "vip" },
+      { label: "Repeat buyers (3+) · 512", value: "repeat" },
+      { label: "First-time buyers · 1,204", value: "first_time" },
+      { label: "Abandoned cart last 7d · 88", value: "abandoned" },
+    ],
+    templates: [
+      { label: "eid_sale_2026", value: "eid_sale_2026" },
+      { label: "new_arrivals_kids", value: "new_arrivals_kids" },
+      { label: "vip_early_access", value: "vip_early_access" },
+    ],
+  };
 };
 
-type Status = "complete" | "scheduled" | "draft" | "sending";
-
-const CAMPAIGNS: {
-  name: string; when: string; audience: string; template: string; status: Status;
-  sent: string; read: string; replied: string; revenue: string;
-}[] = [
-  { name: "Eid promo · 20% off",       when: "Sent Sep 5, 09:00 GST", audience: "GCC · opted-in",  template: "promo_eid_v1",    status: "complete",  sent: "1,240", read: "1,022", replied: "218", revenue: "$3,412" },
-  { name: "Back-in-stock · Ivory linen", when: "Sent Sep 3, 11:00 CST", audience: "Waitlist · ivory", template: "bis_generic_v2",  status: "complete",  sent: "312",   read: "261",   replied: "44",  revenue: "$680" },
-  { name: "New drop · fall lookbook",  when: "Scheduled Sep 10, 10:00", audience: "VIP",            template: "newdrop_fall_v1", status: "scheduled", sent: "—",     read: "—",     replied: "—",   revenue: "—" },
-  { name: "Winback · lapsed 60d",      when: "Draft",                   audience: "Lapsed > 60d",   template: "winback_v1",      status: "draft",     sent: "—",     read: "—",     replied: "—",   revenue: "—" },
-];
-
-const statusBadge = (s: Status) =>
-  s === "complete"  ? <Badge tone="success">Complete</Badge> :
-  s === "scheduled" ? <Badge tone="attention">Scheduled</Badge> :
-  s === "sending"   ? <Badge tone="info">Sending</Badge> :
-                      <Badge>Draft</Badge>;
-
 export default function CampaignsRoute() {
+  const { campaigns, segments, templates } = useLoaderData<typeof loader>();
+  const toast = useAppToast();
+
+  const [showNew, setShowNew] = useState(false);
+  const [name, setName] = useState("");
+  const [segment, setSegment] = useState("vip");
+  const [template, setTemplate] = useState(templates[0].value);
+  const [scheduleMode, setScheduleMode] = useState<string[]>(["now"]);
+  const [scheduleAt, setScheduleAt] = useState("");
+
+  const send = () => {
+    if (!name.trim()) {
+      toast.error("Give the campaign a name.");
+      return;
+    }
+    const selectedSegment = segments.find((s) => s.value === segment)?.label ?? segment;
+    toast.success(
+      scheduleMode.includes("later") && scheduleAt
+        ? `${name} scheduled for ${scheduleAt} to ${selectedSegment}.`
+        : `${name} sent to ${selectedSegment}.`,
+    );
+    setShowNew(false);
+    setName("");
+  };
+
   return (
     <Page
       title="Campaigns"
-      subtitle="One-off broadcasts to opted-in customers or a segment. Opt-in enforced."
-      primaryAction={{ content: "New campaign" }}
+      subtitle="One-off broadcasts to a segment. For repeatable sends, use Automations."
+      backAction={{ content: "Dashboard", url: "/app" }}
+      primaryAction={{
+        content: showNew ? "Cancel" : "New campaign",
+        onAction: () => setShowNew((v) => !v),
+      }}
     >
-      <Layout>
-        <Layout.Section>
-          <Card padding="0">
-            <IndexTable
-              resourceName={{ singular: "campaign", plural: "campaigns" }}
-              itemCount={CAMPAIGNS.length}
-              selectable={false}
-              headings={[
-                { title: "Campaign" },
-                { title: "Audience" },
-                { title: "Template" },
-                { title: "Status" },
-                { title: "Sent" },
-                { title: "Read" },
-                { title: "Replied" },
-                { title: "Revenue" },
-              ]}
-            >
-              {CAMPAIGNS.map((c, i) => (
-                <IndexTable.Row id={c.name} key={c.name} position={i}>
-                  <IndexTable.Cell>
-                    <div>
-                      <Text as="span" fontWeight="semibold">{c.name}</Text>
-                      <div>
-                        <Text as="span" tone="subdued" variant="bodySm">{c.when}</Text>
-                      </div>
-                    </div>
-                  </IndexTable.Cell>
-                  <IndexTable.Cell><Badge>{c.audience}</Badge></IndexTable.Cell>
-                  <IndexTable.Cell>
-                    <Text as="span" numeric>{c.template}</Text>
-                  </IndexTable.Cell>
-                  <IndexTable.Cell>{statusBadge(c.status)}</IndexTable.Cell>
-                  <IndexTable.Cell><Text as="span" numeric>{c.sent}</Text></IndexTable.Cell>
-                  <IndexTable.Cell><Text as="span" numeric>{c.read}</Text></IndexTable.Cell>
-                  <IndexTable.Cell><Text as="span" numeric>{c.replied}</Text></IndexTable.Cell>
-                  <IndexTable.Cell><Text as="span" numeric fontWeight="semibold">{c.revenue}</Text></IndexTable.Cell>
-                </IndexTable.Row>
-              ))}
-            </IndexTable>
+      <BlockStack gap="500">
+        <Layout>
+          <Layout.Section>
+            <Card>
+              <BlockStack gap="400">
+                <SectionHeading title="Past & upcoming" />
+                <DataTable
+                  columnContentTypes={["text", "text", "numeric", "numeric", "numeric", "numeric"]}
+                  headings={["Campaign", "Status", "Sent", "Delivered", "Reply rate", "Revenue"]}
+                  rows={campaigns}
+                />
+              </BlockStack>
+            </Card>
+          </Layout.Section>
+        </Layout>
+
+        {showNew ? (
+          <Card>
+            <BlockStack gap="400">
+              <SectionHeading
+                title="New campaign"
+                subtitle="Pick a segment, a template, when to send."
+              />
+              <TextField
+                label="Campaign name"
+                autoComplete="off"
+                value={name}
+                onChange={setName}
+                placeholder="e.g. Black Friday · Full-price customers"
+              />
+              <InlineStack gap="400" wrap>
+                <div style={{ minWidth: 260, flex: 1 }}>
+                  <Select label="Segment" value={segment} onChange={setSegment} options={segments} />
+                </div>
+                <div style={{ minWidth: 260, flex: 1 }}>
+                  <Select label="Template" value={template} onChange={setTemplate} options={templates} />
+                </div>
+              </InlineStack>
+              <ChoiceList
+                title="Schedule"
+                choices={[
+                  { label: "Send now", value: "now" },
+                  { label: "Schedule for later", value: "later" },
+                ]}
+                selected={scheduleMode}
+                onChange={setScheduleMode}
+              />
+              {scheduleMode.includes("later") ? (
+                <TextField
+                  label="Send at (local time)"
+                  autoComplete="off"
+                  type="datetime-local"
+                  value={scheduleAt}
+                  onChange={setScheduleAt}
+                />
+              ) : null}
+              <Box paddingBlockStart="200">
+                <WhatsAppPreview
+                  header="Preview"
+                  messages={[
+                    {
+                      from: "business",
+                      text: "Eid Mubarak, Ali! Enjoy 20% off your next order with code EID20. Ends Sunday.",
+                      time: "Now",
+                      template: true,
+                    },
+                  ]}
+                />
+              </Box>
+              <InlineStack align="end" gap="200">
+                <Button
+                  onClick={() =>
+                    toast.success("Test send delivered to your own WhatsApp.")
+                  }
+                >
+                  Test send
+                </Button>
+                <Button variant="primary" onClick={send}>
+                  {scheduleMode.includes("later") ? "Schedule" : "Send now"}
+                </Button>
+              </InlineStack>
+              <Box>
+                <Text as="p" tone="subdued" variant="bodySm">
+                  We'll only send to contacts who have documented opt-in. Everyone else
+                  is skipped silently to keep your Meta quality rating healthy.
+                </Text>
+              </Box>
+            </BlockStack>
           </Card>
-        </Layout.Section>
-      </Layout>
+        ) : null}
+      </BlockStack>
     </Page>
   );
 }

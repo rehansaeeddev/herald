@@ -1,139 +1,263 @@
 import type { LoaderFunctionArgs } from "@remix-run/node";
+import { useLoaderData } from "@remix-run/react";
 import {
   Badge,
+  Banner,
   BlockStack,
   Box,
   Button,
   Card,
-  IndexTable,
+  DataTable,
   InlineStack,
   Layout,
+  List,
   Page,
   Text,
 } from "@shopify/polaris";
+import { useState } from "react";
 
 import { authenticate } from "../shopify.server";
+import { SectionHeading } from "../components/SectionHeading";
+import { StatTile } from "../components/StatTile";
+import { useAppToast } from "../hooks/useAppToast";
+
+type PlanKey = "starter" | "growth" | "scale";
+
+type Plan = {
+  key: PlanKey;
+  name: string;
+  price: string;
+  cadence: string;
+  includes: string;
+  perks: string[];
+  cta: string;
+};
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   await authenticate.admin(request);
-  return null;
+  return {
+    currentPlan: "growth" as PlanKey,
+    conversations: {
+      thisMonth: 612,
+      included: 1000,
+      overage: 0,
+      overageRate: "$0.008",
+    },
+    invoices: [
+      ["Sep 1, 2026", "Growth · Monthly", "$29.00", "Paid"],
+      ["Aug 1, 2026", "Growth · Monthly", "$29.00", "Paid"],
+      ["Jul 1, 2026", "Starter · Monthly", "$9.00", "Paid"],
+    ],
+  };
 };
 
-const STATS = [
-  { label: "Included conversations", value: "1,000",  hint: "Used 612 · 61%" },
-  { label: "Overage rate",           value: "$0.03",  hint: "per conversation" },
-  { label: "Meta pass-through",      value: "$18.40", hint: "this billing cycle" },
-  { label: "Renews",                 value: "Sep 24", hint: "via Shopify Billing" },
-];
-
-const PLANS = [
-  { name: "Free",    price: "$0",  bullets: ["50 confirmations / mo", "Inbox", "1 seat"],                       current: false, action: "Baseline" },
-  { name: "Starter", price: "$19", bullets: ["300 conv / mo", "Automations", "3 seats"],                        current: false, action: "Switch" },
-  { name: "Pro",     price: "$49", bullets: ["1,000 conv / mo", "Chatbot", "Campaigns", "10 seats"],            current: true,  action: "Selected" },
-  { name: "Scale",   price: "$149",bullets: ["5,000 conv / mo", "Team & Roles", "Priority support", "20 seats"], current: false, action: "Upgrade" },
-];
-
-const INVOICES = [
-  { date: "2026-08-24", plan: "Pro · Aug",     amount: "$49.00 + $12.30" },
-  { date: "2026-07-24", plan: "Pro · Jul",     amount: "$49.00 + $9.80"  },
-  { date: "2026-06-24", plan: "Starter · Jun", amount: "$19.00 + $3.20"  },
-  { date: "2026-05-24", plan: "Starter · May", amount: "$19.00"          },
+const PLANS: Plan[] = [
+  {
+    key: "starter",
+    name: "Starter",
+    price: "$9",
+    cadence: "per month",
+    includes: "200 service conversations",
+    perks: ["Inbox", "Order confirmations", "Shipping updates", "1 team seat"],
+    cta: "Downgrade",
+  },
+  {
+    key: "growth",
+    name: "Growth",
+    price: "$29",
+    cadence: "per month",
+    includes: "1,000 service conversations",
+    perks: ["Everything in Starter", "Abandoned cart", "AI Chatbot", "5 team seats", "Segments"],
+    cta: "Current plan",
+  },
+  {
+    key: "scale",
+    name: "Scale",
+    price: "$99",
+    cadence: "per month",
+    includes: "5,000 service conversations",
+    perks: ["Everything in Growth", "Custom automations", "Priority support", "Unlimited seats"],
+    cta: "Upgrade",
+  },
 ];
 
 export default function BillingRoute() {
+  const { currentPlan, conversations, invoices } = useLoaderData<typeof loader>();
+  const toast = useAppToast();
+  const [selected, setSelected] = useState<PlanKey>(currentPlan);
+
   return (
     <Page
       title="Billing"
-      subtitle="Plan, usage against caps, and Meta conversation cost pass-through."
-      backAction={{ url: "/app/settings" }}
-      primaryAction={{ content: "Change plan" }}
+      subtitle="Charged monthly via Shopify. Cancel anytime — no proration surprises."
+      backAction={{ content: "Dashboard", url: "/app" }}
+      primaryAction={{
+        content: selected === currentPlan ? "You're on this plan" : `Confirm ${planName(selected)}`,
+        disabled: selected === currentPlan,
+        onAction: () => toast.success(`Redirecting to Shopify to confirm ${planName(selected)}.`),
+      }}
+      secondaryActions={[
+        {
+          content: "Download invoices",
+          onAction: () => toast.success("Invoice bundle emailed to you."),
+        },
+      ]}
     >
-      <Layout>
-        <Layout.Section>
-          <InlineStack gap="400" wrap>
-            {STATS.map((s) => (
-              <Box
-                key={s.label}
-                background="bg-surface"
-                borderColor="border"
-                borderWidth="025"
-                borderRadius="300"
-                padding="500"
-                minWidth="220px"
-              >
-                <BlockStack gap="200">
-                  <Text as="span" tone="subdued" variant="bodySm">{s.label}</Text>
-                  <Text as="p" variant="heading2xl">{s.value}</Text>
-                  <Text as="span" tone="subdued" variant="bodySm">{s.hint}</Text>
-                </BlockStack>
-              </Box>
-            ))}
-          </InlineStack>
-        </Layout.Section>
+      <BlockStack gap="500">
+        <Layout>
+          <Layout.Section>
+            <Banner tone="info">
+              <p>
+                Herald bills through Shopify's Billing API. Nothing enters your Herald
+                account directly — you approve every charge in the Shopify admin.
+              </p>
+            </Banner>
+          </Layout.Section>
 
-        <Layout.Section>
-          <BlockStack gap="200">
-            <Text as="h2" variant="headingMd">Plans</Text>
+          <Layout.Section>
             <InlineStack gap="400" wrap>
-              {PLANS.map((p) => (
-                <Box
-                  key={p.name}
-                  background="bg-surface"
-                  borderColor={p.current ? "border-emphasis" : "border"}
-                  borderWidth={p.current ? "050" : "025"}
-                  borderRadius="300"
-                  padding="500"
-                  minWidth="220px"
-                >
-                  <BlockStack gap="300">
-                    <InlineStack align="space-between">
-                      <Text as="span" fontWeight="semibold">{p.name}</Text>
-                      {p.current ? <Badge tone="success">Current</Badge> : null}
-                    </InlineStack>
-                    <Text as="p" variant="heading2xl">{p.price}<Text as="span" tone="subdued" variant="bodySm"> / mo</Text></Text>
-                    <BlockStack gap="100">
-                      {p.bullets.map((b) => (
-                        <Text key={b} as="span" tone="subdued" variant="bodySm">• {b}</Text>
-                      ))}
-                    </BlockStack>
-                    <Button variant={p.current ? "primary" : "secondary"} disabled={p.current} fullWidth>
-                      {p.action}
-                    </Button>
-                  </BlockStack>
-                </Box>
-              ))}
+              <StatTile
+                label="Plan"
+                value={planName(currentPlan)}
+                hint={`Renews Oct 1 · ${PLANS.find((p) => p.key === currentPlan)?.price}/mo`}
+                tone="success"
+              />
+              <StatTile
+                label="Conversations this month"
+                value={`${conversations.thisMonth.toLocaleString()} / ${conversations.included.toLocaleString()}`}
+                hint={`${Math.round((conversations.thisMonth / conversations.included) * 100)}% of included`}
+              />
+              <StatTile
+                label="Overage this month"
+                value={conversations.overage === 0 ? "$0.00" : `$${conversations.overage.toFixed(2)}`}
+                hint={`Charged at ${conversations.overageRate} per extra conversation`}
+                tone={conversations.overage > 0 ? "warning" : "default"}
+              />
             </InlineStack>
-          </BlockStack>
-        </Layout.Section>
+          </Layout.Section>
 
-        <Layout.Section>
-          <Card padding="0">
-            <Box padding="400" borderBlockEndWidth="025" borderColor="border">
-              <Text as="h2" variant="headingMd">Invoices</Text>
-            </Box>
-            <IndexTable
-              resourceName={{ singular: "invoice", plural: "invoices" }}
-              itemCount={INVOICES.length}
-              selectable={false}
-              headings={[
-                { title: "Date" },
-                { title: "Plan" },
-                { title: "Amount" },
-                { title: "Status" },
-              ]}
+          <Layout.Section>
+            <Card>
+              <BlockStack gap="400">
+                <SectionHeading
+                  title="Change plan"
+                  subtitle="Prices in USD. Applied at the next renewal — no partial-month charges."
+                />
+                <InlineStack gap="400" wrap>
+                  {PLANS.map((p) => (
+                    <PlanCard
+                      key={p.key}
+                      plan={p}
+                      current={p.key === currentPlan}
+                      selected={p.key === selected}
+                      onSelect={() => setSelected(p.key)}
+                    />
+                  ))}
+                </InlineStack>
+              </BlockStack>
+            </Card>
+          </Layout.Section>
+
+          <Layout.Section>
+            <Card>
+              <BlockStack gap="400">
+                <SectionHeading
+                  title="Invoices"
+                  action={
+                    <Button
+                      variant="plain"
+                      onClick={() => toast.success("Full history opens in a new tab.")}
+                    >
+                      View all
+                    </Button>
+                  }
+                />
+                <DataTable
+                  columnContentTypes={["text", "text", "numeric", "text"]}
+                  headings={["Date", "Plan", "Amount", "Status"]}
+                  rows={invoices}
+                />
+              </BlockStack>
+            </Card>
+          </Layout.Section>
+
+          <Layout.Section>
+            <Banner
+              tone="warning"
+              title="Cancel Herald"
+              action={{
+                content: "Cancel subscription",
+                onAction: () => toast.error("Cancellation runs from the Shopify admin."),
+              }}
             >
-              {INVOICES.map((v, i) => (
-                <IndexTable.Row id={v.date} key={v.date} position={i}>
-                  <IndexTable.Cell><Text as="span" numeric>{v.date}</Text></IndexTable.Cell>
-                  <IndexTable.Cell><Text as="span">{v.plan}</Text></IndexTable.Cell>
-                  <IndexTable.Cell><Text as="span" numeric>{v.amount}</Text></IndexTable.Cell>
-                  <IndexTable.Cell><Badge tone="success">Paid</Badge></IndexTable.Cell>
-                </IndexTable.Row>
-              ))}
-            </IndexTable>
-          </Card>
-        </Layout.Section>
-      </Layout>
+              <p>
+                Cancelling stops sends immediately. Your data stays for 30 days in case
+                you reactivate, then gets purged per GDPR.
+              </p>
+            </Banner>
+          </Layout.Section>
+        </Layout>
+      </BlockStack>
     </Page>
   );
+}
+
+function PlanCard({
+  plan,
+  current,
+  selected,
+  onSelect,
+}: {
+  plan: Plan;
+  current: boolean;
+  selected: boolean;
+  onSelect: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onSelect}
+      style={{
+        all: "unset",
+        cursor: "pointer",
+        display: "block",
+        minWidth: 240,
+        padding: 16,
+        borderRadius: 8,
+        border: `1px solid var(--p-color-border${selected ? "-emphasis" : ""})`,
+        borderWidth: selected ? 2 : 1,
+        background: "var(--p-color-bg-surface)",
+        boxSizing: "border-box",
+      }}
+    >
+      <BlockStack gap="300" inlineAlign="start">
+        <InlineStack gap="200" blockAlign="center">
+          <Text as="span" variant="headingSm" fontWeight="semibold">
+            {plan.name}
+          </Text>
+          {current ? <Badge tone="success">Current</Badge> : null}
+        </InlineStack>
+        <InlineStack gap="100" blockAlign="baseline">
+          <Text as="span" variant="headingLg" fontWeight="semibold">
+            {plan.price}
+          </Text>
+          <Text as="span" tone="subdued" variant="bodySm">
+            {plan.cadence}
+          </Text>
+        </InlineStack>
+        <Text as="span" tone="subdued" variant="bodySm">
+          {plan.includes}
+        </Text>
+        <List>
+          {plan.perks.map((p) => (
+            <List.Item key={p}>{p}</List.Item>
+          ))}
+        </List>
+      </BlockStack>
+    </button>
+  );
+}
+
+function planName(key: PlanKey): string {
+  return PLANS.find((p) => p.key === key)?.name ?? key;
 }

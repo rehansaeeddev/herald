@@ -1,7 +1,9 @@
 import type { LoaderFunctionArgs } from "@remix-run/node";
+import { useLoaderData } from "@remix-run/react";
 import {
   Badge,
   BlockStack,
+  Box,
   Button,
   Card,
   InlineStack,
@@ -9,75 +11,127 @@ import {
   Page,
   Text,
 } from "@shopify/polaris";
+import { useState } from "react";
 
 import { authenticate } from "../shopify.server";
+import { SectionHeading } from "../components/SectionHeading";
+import { useAppToast } from "../hooks/useAppToast";
+
+type Integration = {
+  key: string;
+  name: string;
+  category: "commerce" | "messaging" | "reviews" | "shipping" | "analytics";
+  description: string;
+  connected: boolean;
+};
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   await authenticate.admin(request);
-  return null;
+  return {
+    integrations: [
+      { key: "shopify", name: "Shopify", category: "commerce", description: "Orders, customers, fulfillments, discounts.", connected: true },
+      { key: "meta", name: "Meta WhatsApp Cloud API", category: "messaging", description: "Send and receive messages on your registered number.", connected: true },
+      { key: "klaviyo", name: "Klaviyo", category: "analytics", description: "Push WhatsApp events into your Klaviyo flows.", connected: false },
+      { key: "judgeme", name: "Judge.me", category: "reviews", description: "Trigger review request messages after delivery.", connected: false },
+      { key: "shipbob", name: "ShipBob", category: "shipping", description: "Get realtime shipment status on your webhook.", connected: false },
+      { key: "gorgias", name: "Gorgias", category: "messaging", description: "Two-way sync tickets with your Herald inbox.", connected: false },
+      { key: "google_sheets", name: "Google Sheets", category: "analytics", description: "Export every send + reply to a sheet for reporting.", connected: false },
+    ] as Integration[],
+  };
 };
 
-type Status = "connected" | "available";
-
-const INTEGRATIONS: {
-  letter: string; name: string; desc: string; status: Status; meta: string;
-}[] = [
-  { letter: "M", name: "Meta WhatsApp Cloud API", desc: "Sends & receives messages",   status: "connected", meta: "Phone ID 1092…7714 · Token rotated 18d ago" },
-  { letter: "S", name: "Shopify",                 desc: "Orders, fulfillments, customers", status: "connected", meta: "acme.myshopify.com · 6 webhooks" },
-  { letter: "C", name: "Claude",                  desc: "Powers the AI chatbot",       status: "connected", meta: "Model claude-haiku-4-5" },
-  { letter: "K", name: "Klaviyo",                 desc: "Sync contacts & consent",     status: "available", meta: "Sync tags, opt-ins, segments" },
-  { letter: "S", name: "Slack",                   desc: "Ping a channel on new replies", status: "available", meta: "One-click via Slack app" },
-  { letter: "Z", name: "Zapier",                  desc: "Route events anywhere",       status: "available", meta: "Triggers on send, reply, failure" },
-];
-
 export default function IntegrationsRoute() {
+  const { integrations } = useLoaderData<typeof loader>();
+  const toast = useAppToast();
+
+  const [connections, setConnections] = useState<Record<string, boolean>>(
+    Object.fromEntries(integrations.map((i) => [i.key, i.connected])),
+  );
+
+  const toggle = (i: Integration) => {
+    setConnections((c) => ({ ...c, [i.key]: !c[i.key] }));
+    toast.success(
+      connections[i.key]
+        ? `${i.name} disconnected.`
+        : `${i.name} connected. Herald starts syncing in a minute.`,
+    );
+  };
+
   return (
     <Page
       title="Integrations"
-      subtitle="What Herald talks to. Meta and Shopify are required; everything else is optional."
-      backAction={{ url: "/app/settings" }}
+      subtitle="Connect Herald to the rest of your stack."
+      backAction={{ content: "Dashboard", url: "/app" }}
+      primaryAction={{
+        content: "Suggest an integration",
+        onAction: () =>
+          toast.success("Thanks — we'll ping you when we build the next one."),
+      }}
     >
-      <Layout>
-        {INTEGRATIONS.map((it) => (
-          <Layout.Section key={it.name}>
+      <BlockStack gap="500">
+        <Layout>
+          <Layout.Section>
             <Card>
-              <InlineStack align="space-between" blockAlign="center" wrap={false}>
-                <InlineStack gap="300" blockAlign="center">
-                  <div
-                    style={{
-                      width: 32,
-                      height: 32,
-                      borderRadius: 8,
-                      background: "var(--p-color-bg-surface-secondary)",
-                      display: "grid",
-                      placeItems: "center",
-                      fontWeight: 700,
-                      border: "1px solid var(--p-color-border)",
-                    }}
-                  >
-                    {it.letter}
-                  </div>
-                  <BlockStack gap="050">
-                    <Text as="h3" variant="headingMd">{it.name}</Text>
-                    <Text as="span" tone="subdued" variant="bodySm">{it.desc}</Text>
-                    <Text as="span" tone="subdued" variant="bodySm">{it.meta}</Text>
-                  </BlockStack>
+              <BlockStack gap="400">
+                <SectionHeading title="Available" />
+                <InlineStack gap="400" wrap>
+                  {integrations.map((i) => (
+                    <IntegrationCard
+                      key={i.key}
+                      integration={i}
+                      connected={!!connections[i.key]}
+                      onToggle={() => toggle(i)}
+                    />
+                  ))}
                 </InlineStack>
-                <InlineStack gap="200" blockAlign="center">
-                  {it.status === "connected" ? (
-                    <Badge tone="success">Connected</Badge>
-                  ) : (
-                    <Badge>Available</Badge>
-                  )}
-                  <Button size="slim" variant={it.status === "connected" ? "secondary" : "primary"}>
-                    {it.status === "connected" ? "Manage" : "Connect"}
-                  </Button>
-                </InlineStack>
-              </InlineStack>
+              </BlockStack>
             </Card>
           </Layout.Section>
-        ))}
-      </Layout>
+        </Layout>
+      </BlockStack>
     </Page>
+  );
+}
+
+function IntegrationCard({
+  integration,
+  connected,
+  onToggle,
+}: {
+  integration: Integration;
+  connected: boolean;
+  onToggle: () => void;
+}) {
+  return (
+    <Box
+      background="bg-surface"
+      borderColor="border"
+      borderWidth="025"
+      borderRadius="300"
+      padding="400"
+      minWidth="280px"
+    >
+      <BlockStack gap="300">
+        <InlineStack align="space-between" blockAlign="center">
+          <Text as="span" variant="bodyMd" fontWeight="semibold">
+            {integration.name}
+          </Text>
+          {connected ? <Badge tone="success">Connected</Badge> : <Badge>Not connected</Badge>}
+        </InlineStack>
+        <Text as="p" tone="subdued" variant="bodySm">
+          {integration.description}
+        </Text>
+        <InlineStack gap="150">
+          <Badge>{integration.category}</Badge>
+          <Button
+            onClick={onToggle}
+            variant={connected ? "tertiary" : "primary"}
+            tone={connected ? "critical" : undefined}
+          >
+            {connected ? "Disconnect" : "Connect"}
+          </Button>
+        </InlineStack>
+      </BlockStack>
+    </Box>
   );
 }

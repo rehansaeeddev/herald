@@ -1,5 +1,7 @@
 import type { LoaderFunctionArgs } from "@remix-run/node";
+import { useLoaderData } from "@remix-run/react";
 import {
+  ActionList,
   Avatar,
   Badge,
   BlockStack,
@@ -7,157 +9,515 @@ import {
   Button,
   Card,
   Divider,
+  EmptyState,
+  Icon,
   InlineStack,
   Layout,
   Page,
+  Popover,
   Text,
   TextField,
 } from "@shopify/polaris";
-import { useState } from "react";
+import { SearchIcon, SendIcon, ExternalIcon } from "@shopify/polaris-icons";
+import { useMemo, useState } from "react";
 
 import { authenticate } from "../shopify.server";
+import { SectionHeading } from "../components/SectionHeading";
+import { useAppToast } from "../hooks/useAppToast";
+
+type Filter = "all" | "unread" | "mine";
+
+type Message = {
+  id: string;
+  from: "customer" | "business" | "bot";
+  text: string;
+  time: string;
+  template?: boolean;
+};
+
+type Conversation = {
+  id: string;
+  name: string;
+  phone: string;
+  ordersCount: number;
+  lastOrder: string;
+  snippet: string;
+  when: string;
+  unread: boolean;
+  assignedToMe: boolean;
+  tags: string[];
+  messages: Message[];
+};
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   await authenticate.admin(request);
-  return null;
+  return {
+    conversations: buildFixture(),
+  };
 };
 
-const CONVS = [
-  { id: 1, name: "Maria López",     snip: "Hola! When will my order arrive?",     when: "14:22", unread: true,  active: true },
-  { id: 2, name: "Ahmed Khan",      snip: "Great, thanks for the quick reply!",   when: "13:47", unread: false, active: false },
-  { id: 3, name: "Sofia Ramírez",   snip: "Perfect — thanks for the size chart",  when: "13:12", unread: false, active: false },
-  { id: 4, name: "Rahul Patel",     snip: "Need to change my delivery address",   when: "12:04", unread: true,  active: false },
-  { id: 5, name: "Layla Mansour",   snip: "Delivered! Loved the packaging.",      when: "10:38", unread: false, active: false },
-  { id: 6, name: "Jorge Díaz",      snip: "You: Your order #1029 has shipped 📦", when: "Wed",   unread: false, active: false },
-  { id: 7, name: "Fatima Siddiqui", snip: "Is COD available for Karachi?",        when: "Tue",   unread: false, active: false },
-];
-
-const MESSAGES = [
-  { from: "them", text: "🎉 Hi Maria, thanks for your order at Acme! Your order #1042 for $78.40 is confirmed.", time: "14:04", kind: "template" },
-  { from: "them", text: "Hola! When will my order arrive? I ordered yesterday.", time: "14:22", kind: "in" },
-  { from: "them", text: "Also can I change the color to black?", time: "14:22", kind: "in" },
-  { from: "you",  text: "Hi Maria — your order ships tomorrow morning and usually takes 2–3 days to CDMX. Checking on the color swap now.", time: "14:25", kind: "out" },
-];
-
 export default function InboxRoute() {
-  const [reply, setReply] = useState("");
+  const { conversations } = useLoaderData<typeof loader>();
+  const toast = useAppToast();
+
+  const [filter, setFilter] = useState<Filter>("all");
+  const [query, setQuery] = useState("");
+  const [activeId, setActiveId] = useState<string>(conversations[0]?.id ?? "");
+  const [threadDrafts, setThreadDrafts] = useState<Record<string, string>>({});
+  const [assignOpen, setAssignOpen] = useState(false);
+  const [tagOpen, setTagOpen] = useState(false);
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return conversations.filter((c) => {
+      if (filter === "unread" && !c.unread) return false;
+      if (filter === "mine" && !c.assignedToMe) return false;
+      if (!q) return true;
+      return (
+        c.name.toLowerCase().includes(q) ||
+        c.phone.toLowerCase().includes(q) ||
+        c.snippet.toLowerCase().includes(q)
+      );
+    });
+  }, [conversations, filter, query]);
+
+  const active = useMemo(
+    () => conversations.find((c) => c.id === activeId) ?? conversations[0],
+    [conversations, activeId],
+  );
+
+  const [localMessages, setLocalMessages] = useState<Record<string, Message[]>>({});
+
+  const threadMessages = useMemo(() => {
+    if (!active) return [];
+    return [...(active.messages ?? []), ...(localMessages[active.id] ?? [])];
+  }, [active, localMessages]);
+
+  const draft = active ? threadDrafts[active.id] ?? "" : "";
+
+  const sendReply = () => {
+    if (!active) return;
+    if (!draft.trim()) {
+      toast.error("Type a reply first.");
+      return;
+    }
+    const message: Message = {
+      id: `local-${Date.now()}`,
+      from: "business",
+      text: draft.trim(),
+      time: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+    };
+    setLocalMessages((m) => ({ ...m, [active.id]: [...(m[active.id] ?? []), message] }));
+    setThreadDrafts((d) => ({ ...d, [active.id]: "" }));
+    toast.success(`Reply sent to ${active.name}.`);
+  };
+
+  const unreadCount = conversations.filter((c) => c.unread).length;
+  const mineCount = conversations.filter((c) => c.assignedToMe).length;
+
   return (
     <Page
       title="Inbox"
-      subtitle="Every customer reply lands here. Free-form replies within a 24-hour window."
-      primaryAction={{ content: "New conversation" }}
-      secondaryActions={[{ content: "Assign" }]}
+      subtitle="Every reply your customers send lands here. Free-form replies allowed inside the 24-hour service window."
+      primaryAction={{
+        content: "New conversation",
+        onAction: () => toast.success("Open the Contacts page to start a new thread."),
+      }}
+      secondaryActions={[
+        {
+          content: "Mark all as read",
+          onAction: () => toast.success("All conversations marked as read."),
+        },
+        { content: "Filters", onAction: () => toast.success("Advanced filters coming in Phase 2.") },
+      ]}
     >
       <Layout>
-        {/* Conversation list */}
         <Layout.Section variant="oneThird">
           <Card padding="0">
             <Box padding="400" borderBlockEndWidth="025" borderColor="border">
-              <InlineStack align="space-between" blockAlign="center">
-                <Text as="h2" variant="headingMd">Conversations</Text>
-                <Badge>128</Badge>
-              </InlineStack>
+              <BlockStack gap="300">
+                <TextField
+                  label="Search"
+                  labelHidden
+                  autoComplete="off"
+                  value={query}
+                  onChange={setQuery}
+                  placeholder="Search by name, number or message"
+                  prefix={<Icon source={SearchIcon} tone="subdued" />}
+                  clearButton
+                  onClearButtonClick={() => setQuery("")}
+                />
+                <InlineStack gap="150" wrap>
+                  <FilterChip
+                    label={`All · ${conversations.length}`}
+                    active={filter === "all"}
+                    onClick={() => setFilter("all")}
+                  />
+                  <FilterChip
+                    label={`Unread · ${unreadCount}`}
+                    active={filter === "unread"}
+                    onClick={() => setFilter("unread")}
+                  />
+                  <FilterChip
+                    label={`Assigned to me · ${mineCount}`}
+                    active={filter === "mine"}
+                    onClick={() => setFilter("mine")}
+                  />
+                </InlineStack>
+              </BlockStack>
             </Box>
-            <Box padding="300" borderBlockEndWidth="025" borderColor="border">
-              <InlineStack gap="150" wrap={false}>
-                <Badge tone="info">All</Badge>
-                <Badge>Unread</Badge>
-                <Badge>Mine</Badge>
-              </InlineStack>
-            </Box>
-            <BlockStack gap="0">
-              {CONVS.map((c) => (
-                <Box
-                  key={c.id}
-                  padding="300"
-                  background={c.active ? "bg-surface-active" : "bg-surface"}
-                  borderBlockEndWidth="025"
-                  borderColor="border"
+
+            {filtered.length === 0 ? (
+              <Box padding="500">
+                <EmptyState
+                  heading="Nothing to show"
+                  action={{ content: "Clear filters", onAction: () => { setFilter("all"); setQuery(""); } }}
+                  image=""
                 >
-                  <InlineStack gap="300" blockAlign="start" wrap={false}>
-                    <Avatar customer name={c.name} size="sm" />
-                    <BlockStack gap="050">
-                      <Text as="span" fontWeight="semibold">{c.name}</Text>
-                      <Text as="span" tone="subdued" variant="bodySm" truncate>{c.snip}</Text>
-                    </BlockStack>
-                    <Box>
-                      <BlockStack gap="100" inlineAlign="end">
-                        <Text as="span" tone="subdued" variant="bodySm">{c.when}</Text>
-                        {c.unread ? <Badge tone="info" size="small">·</Badge> : null}
-                      </BlockStack>
-                    </Box>
-                  </InlineStack>
-                </Box>
-              ))}
-            </BlockStack>
+                  <p>Try clearing the filter or searching by phone number instead.</p>
+                </EmptyState>
+              </Box>
+            ) : (
+              <BlockStack gap="0">
+                {filtered.map((c) => (
+                  <ConversationRow
+                    key={c.id}
+                    conversation={c}
+                    active={c.id === activeId}
+                    onSelect={() => setActiveId(c.id)}
+                  />
+                ))}
+              </BlockStack>
+            )}
           </Card>
         </Layout.Section>
 
-        {/* Thread */}
         <Layout.Section>
-          <Card padding="0">
-            <Box padding="400" borderBlockEndWidth="025" borderColor="border">
-              <InlineStack align="space-between" blockAlign="center">
-                <InlineStack gap="300" blockAlign="center">
-                  <Avatar customer name="Maria López" />
-                  <BlockStack gap="050">
-                    <Text as="span" fontWeight="semibold">Maria López</Text>
-                    <Text as="span" tone="subdued" variant="bodySm">+52 55 8234 4712 · Mexico City</Text>
-                  </BlockStack>
-                </InlineStack>
-                <Badge tone="success">Within 24h window</Badge>
-              </InlineStack>
-            </Box>
-
-            <Box padding="500" background="bg-surface-secondary">
-              <BlockStack gap="300">
-                <InlineStack align="center">
-                  <Badge>Today · Sep 7</Badge>
-                </InlineStack>
-                {MESSAGES.map((m, i) => (
-                  <InlineStack key={i} align={m.from === "you" ? "end" : "start"}>
-                    <Box
-                      background={m.kind === "template" ? "bg-surface-warning" : m.from === "you" ? "bg-surface-brand" : "bg-surface"}
-                      padding="300"
-                      borderRadius="200"
-                      borderColor="border"
-                      borderWidth="025"
-                      maxWidth="70%"
-                    >
-                      <BlockStack gap="100">
-                        <Text as="p">{m.text}</Text>
-                        <Text as="span" tone="subdued" variant="bodySm">
-                          {m.time}{m.kind === "template" ? " · template" : ""}{m.from === "you" ? " · Numan" : ""}
-                        </Text>
-                      </BlockStack>
-                    </Box>
+          {active ? (
+            <Card padding="0">
+              <Box padding="400" borderBlockEndWidth="025" borderColor="border">
+                <InlineStack align="space-between" blockAlign="center" gap="300" wrap>
+                  <InlineStack gap="300" blockAlign="center">
+                    <Avatar customer name={active.name} />
+                    <BlockStack gap="050">
+                      <Text as="span" variant="bodyMd" fontWeight="semibold">
+                        {active.name}
+                      </Text>
+                      <Text as="span" tone="subdued" variant="bodySm">
+                        {active.phone} · {active.ordersCount} orders · last order {active.lastOrder}
+                      </Text>
+                    </BlockStack>
                   </InlineStack>
-                ))}
-              </BlockStack>
-            </Box>
+                  <InlineStack gap="200">
+                    <Popover
+                      active={assignOpen}
+                      onClose={() => setAssignOpen(false)}
+                      activator={
+                        <Button disclosure onClick={() => setAssignOpen((o) => !o)}>
+                          Assign agent
+                        </Button>
+                      }
+                    >
+                      <ActionList
+                        items={[
+                          { content: "Numan", onAction: () => { setAssignOpen(false); toast.success("Assigned to Numan."); } },
+                          { content: "Sana", onAction: () => { setAssignOpen(false); toast.success("Assigned to Sana."); } },
+                          { content: "Chatbot (auto)", onAction: () => { setAssignOpen(false); toast.success("Handed back to chatbot."); } },
+                          { content: "Unassign", destructive: true, onAction: () => { setAssignOpen(false); toast.success("Unassigned."); } },
+                        ]}
+                      />
+                    </Popover>
+                    <Popover
+                      active={tagOpen}
+                      onClose={() => setTagOpen(false)}
+                      activator={
+                        <Button onClick={() => setTagOpen((o) => !o)}>Add tag</Button>
+                      }
+                    >
+                      <ActionList
+                        items={[
+                          { content: "VIP", onAction: () => { setTagOpen(false); toast.success("Tagged VIP."); } },
+                          { content: "Support", onAction: () => { setTagOpen(false); toast.success("Tagged Support."); } },
+                          { content: "Refund", onAction: () => { setTagOpen(false); toast.success("Tagged Refund."); } },
+                        ]}
+                      />
+                    </Popover>
+                    <Button
+                      icon={ExternalIcon}
+                      onClick={() =>
+                        toast.success(`Opening ${active.name} in Shopify admin.`)
+                      }
+                    >
+                      View in Shopify
+                    </Button>
+                  </InlineStack>
+                </InlineStack>
+                {active.tags.length ? (
+                  <Box paddingBlockStart="300">
+                    <InlineStack gap="150" wrap>
+                      {active.tags.map((t) => (
+                        <Badge key={t}>{t}</Badge>
+                      ))}
+                    </InlineStack>
+                  </Box>
+                ) : null}
+              </Box>
 
-            <Divider />
-            <Box padding="400">
-              <BlockStack gap="300">
-                <Text as="span" tone="subdued" variant="bodySm">
-                  <b>23h 12m</b> left in the customer-service window · free-form replies allowed
-                </Text>
-                <Box maxWidth="480px">
+              <Box padding="500">
+                <BlockStack gap="300">
+                  <InlineStack align="center">
+                    <Badge>{`Today · ${new Date().toLocaleDateString(undefined, { month: "short", day: "numeric" })}`}</Badge>
+                  </InlineStack>
+                  {threadMessages.map((m) => (
+                    <InlineStack key={m.id} align={m.from === "business" || m.from === "bot" ? "end" : "start"}>
+                      <Box
+                        background="bg-surface"
+                        borderColor="border"
+                        borderWidth="025"
+                        borderRadius="200"
+                        padding="300"
+                        maxWidth="70%"
+                      >
+                        <BlockStack gap="100">
+                          <Text as="p" variant="bodyMd">
+                            {m.text}
+                          </Text>
+                          <InlineStack gap="150">
+                            {m.from === "bot" ? (
+                              <Badge tone="info">Bot</Badge>
+                            ) : null}
+                            {m.template ? (
+                              <Text as="span" tone="subdued" variant="bodySm">
+                                template
+                              </Text>
+                            ) : null}
+                            <Text as="span" tone="subdued" variant="bodySm">
+                              {m.time}
+                            </Text>
+                          </InlineStack>
+                        </BlockStack>
+                      </Box>
+                    </InlineStack>
+                  ))}
+                </BlockStack>
+              </Box>
+
+              <Divider />
+              <Box padding="400">
+                <BlockStack gap="300">
+                  <Text as="span" tone="subdued" variant="bodySm">
+                    <b>23h 12m</b> left in the customer-service window · free-form replies allowed.
+                  </Text>
                   <TextField
-                    label=""
+                    label="Reply"
                     labelHidden
-                    value={reply}
-                    onChange={setReply}
-                    placeholder="Write a reply…"
                     autoComplete="off"
-                    connectedRight={<Button variant="primary">Send</Button>}
+                    value={draft}
+                    onChange={(v) => setThreadDrafts((d) => ({ ...d, [active.id]: v }))}
+                    placeholder="Type a reply…"
+                    multiline={2}
+                    connectedRight={
+                      <Button variant="primary" icon={SendIcon} onClick={sendReply}>
+                        Send
+                      </Button>
+                    }
                   />
-                </Box>
-              </BlockStack>
-            </Box>
-          </Card>
+                  <InlineStack gap="200">
+                    <Button
+                      variant="tertiary"
+                      onClick={() => toast.success("Template picker opens next.")}
+                    >
+                      Insert template
+                    </Button>
+                    <Button
+                      variant="tertiary"
+                      onClick={() => toast.success("Attachment picker opens next.")}
+                    >
+                      Attach image
+                    </Button>
+                    <Button
+                      variant="tertiary"
+                      onClick={() =>
+                        toast.success(
+                          `Saved as a snippet for future replies to ${active.name}.`,
+                        )
+                      }
+                    >
+                      Save as snippet
+                    </Button>
+                  </InlineStack>
+                </BlockStack>
+              </Box>
+            </Card>
+          ) : null}
         </Layout.Section>
       </Layout>
     </Page>
   );
+}
+
+function ConversationRow({
+  conversation,
+  active,
+  onSelect,
+}: {
+  conversation: Conversation;
+  active: boolean;
+  onSelect: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onSelect}
+      style={{
+        all: "unset",
+        cursor: "pointer",
+        display: "block",
+        padding: 12,
+        background: active
+          ? "var(--p-color-bg-surface-selected, var(--p-color-bg-surface))"
+          : "var(--p-color-bg-surface)",
+        borderBottom: "1px solid var(--p-color-border)",
+      }}
+    >
+      <InlineStack gap="300" blockAlign="start" wrap={false} align="space-between">
+        <InlineStack gap="300" blockAlign="start" wrap={false}>
+          <Avatar customer name={conversation.name} size="sm" />
+          <BlockStack gap="050" inlineAlign="start">
+            <Text as="span" variant="bodyMd" fontWeight={conversation.unread ? "semibold" : "regular"}>
+              {conversation.name}
+            </Text>
+            <Text as="span" tone="subdued" variant="bodySm" truncate>
+              {conversation.snippet}
+            </Text>
+            {conversation.tags.length ? (
+              <InlineStack gap="100" wrap>
+                {conversation.tags.map((t) => (
+                  <Badge key={t} size="small">{t}</Badge>
+                ))}
+              </InlineStack>
+            ) : null}
+          </BlockStack>
+        </InlineStack>
+        <BlockStack gap="100" inlineAlign="end">
+          <Text as="span" tone="subdued" variant="bodySm">
+            {conversation.when}
+          </Text>
+          {conversation.unread ? <Badge tone="info" size="small"> </Badge> : null}
+        </BlockStack>
+      </InlineStack>
+    </button>
+  );
+}
+
+function FilterChip({ label, active, onClick }: { label: string; active: boolean; onClick: () => void }) {
+  return (
+    <Button pressed={active} onClick={onClick} size="slim">
+      {label}
+    </Button>
+  );
+}
+
+function buildFixture(): Conversation[] {
+  return [
+    {
+      id: "ali",
+      name: "Ali Ahmed",
+      phone: "+92 300 1234456",
+      ordersCount: 3,
+      lastOrder: "ORD-1198",
+      snippet: "Does this come in blue?",
+      when: "2 min",
+      unread: true,
+      assignedToMe: true,
+      tags: ["vip"],
+      messages: [
+        { id: "m1", from: "customer", text: "Does this come in blue?", time: "2:15 PM" },
+        {
+          id: "m2",
+          from: "bot",
+          text: "Yes! The Classic Tee comes in blue in S, M and L. Want me to send you a link?",
+          time: "2:16 PM",
+        },
+        {
+          id: "m3",
+          from: "customer",
+          text: "Perfect. What about sizing — does it run small?",
+          time: "2:18 PM",
+        },
+      ],
+    },
+    {
+      id: "sarah",
+      name: "Sarah Khan",
+      phone: "+92 321 9876543",
+      ordersCount: 1,
+      lastOrder: "ORD-1201",
+      snippet: "Order arrived! Let me know how to…",
+      when: "14 min",
+      unread: true,
+      assignedToMe: false,
+      tags: [],
+      messages: [
+        { id: "m1", from: "customer", text: "Order arrived! Let me know how to leave a review.", time: "2:03 PM" },
+      ],
+    },
+    {
+      id: "hassan",
+      name: "Hassan Malik",
+      phone: "+92 333 4567891",
+      ordersCount: 2,
+      lastOrder: "ORD-1185",
+      snippet: "Hi! Can I return this?",
+      when: "1 hr",
+      unread: false,
+      assignedToMe: true,
+      tags: ["support"],
+      messages: [
+        { id: "m1", from: "customer", text: "Hi! Can I return this?", time: "1:14 PM" },
+        {
+          id: "m2",
+          from: "business",
+          text: "Absolutely — returns are free within 14 days. I've emailed the return label to you.",
+          time: "1:22 PM",
+        },
+      ],
+    },
+    {
+      id: "fatima",
+      name: "Fatima Noor",
+      phone: "+92 305 2223344",
+      ordersCount: 5,
+      lastOrder: "ORD-1177",
+      snippet: "Thanks, got the tracking link.",
+      when: "3 hr",
+      unread: false,
+      assignedToMe: false,
+      tags: ["vip"],
+      messages: [
+        { id: "m1", from: "customer", text: "Thanks, got the tracking link.", time: "11:04 AM" },
+      ],
+    },
+    {
+      id: "omar",
+      name: "Omar Farooq",
+      phone: "+92 311 8889990",
+      ordersCount: 1,
+      lastOrder: "ORD-1160",
+      snippet: "Is the size guide accurate?",
+      when: "5 hr",
+      unread: false,
+      assignedToMe: false,
+      tags: [],
+      messages: [
+        { id: "m1", from: "customer", text: "Is the size guide accurate?", time: "9:30 AM" },
+        {
+          id: "m2",
+          from: "bot",
+          text: "It runs true to size — we recommend your usual size for a regular fit.",
+          time: "9:31 AM",
+        },
+      ],
+    },
+  ];
 }

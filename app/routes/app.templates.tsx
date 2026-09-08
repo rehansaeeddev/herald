@@ -1,142 +1,422 @@
 import type { LoaderFunctionArgs } from "@remix-run/node";
+import { useLoaderData } from "@remix-run/react";
 import {
   Badge,
   BlockStack,
   Box,
   Button,
   Card,
+  ChoiceList,
   InlineStack,
   Layout,
   Page,
+  Select,
   Text,
+  TextField,
 } from "@shopify/polaris";
+import { useMemo, useState } from "react";
 
 import { authenticate } from "../shopify.server";
+import { SectionHeading } from "../components/SectionHeading";
+import { TemplateStatus } from "../components/StatusBadge";
+import { WhatsAppPreview } from "../components/WhatsAppPreview";
+import { useAppToast } from "../hooks/useAppToast";
+
+type Template = {
+  id: string;
+  name: string;
+  category: "utility" | "marketing" | "authentication";
+  language: string;
+  status: "approved" | "pending" | "rejected" | "paused";
+  body: string;
+  variables: string[];
+  footer?: string;
+  buttons?: string[];
+  lastUsed?: string;
+  sends?: number;
+};
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   await authenticate.admin(request);
-  return null;
+  return {
+    templates: [
+      {
+        id: "order_confirmation_v2",
+        name: "order_confirmation_v2",
+        category: "utility",
+        language: "en",
+        status: "approved",
+        body:
+          "Hi {{1}}! Thanks for your order at Oveelab. Order {{2}} for PKR {{3}} is confirmed. We'll message you again when it ships.",
+        variables: ["Ali", "#1042", "3,890"],
+        footer: "Oveelab · Reply STOP to unsubscribe",
+        buttons: ["Track order"],
+        lastUsed: "2 minutes ago",
+        sends: 2456,
+      },
+      {
+        id: "shipping_update",
+        name: "shipping_update",
+        category: "utility",
+        language: "en",
+        status: "approved",
+        body:
+          "Your Oveelab order {{1}} shipped. Track it here: {{2}}. Estimated delivery: {{3}}.",
+        variables: ["#1042", "trk.link/9x3", "Sep 12"],
+        buttons: ["Track"],
+        sends: 1234,
+      },
+      {
+        id: "abandoned_cart_reminder",
+        name: "abandoned_cart_reminder",
+        category: "marketing",
+        language: "en",
+        status: "approved",
+        body:
+          "Hi {{1}}! You left items in your cart. Complete your order here: {{2}}",
+        variables: ["Ali", "shop.link/c/8f3k"],
+        buttons: ["Complete order"],
+        sends: 402,
+      },
+      {
+        id: "abandoned_cart_discount",
+        name: "abandoned_cart_discount",
+        category: "marketing",
+        language: "en",
+        status: "approved",
+        body:
+          "Still thinking it over, {{1}}? Here's 10% off with code {{2}}. Valid for 24 hours.",
+        variables: ["Ali", "COMEBACK10"],
+        buttons: ["Complete order"],
+        sends: 168,
+      },
+      {
+        id: "order_confirmation_ur",
+        name: "order_confirmation_ur",
+        category: "utility",
+        language: "ur",
+        status: "pending",
+        body:
+          "ہیلو {{1}}! Oveelab پر آپ کے آرڈر کا شکریہ۔ آرڈر {{2}} PKR {{3}} کے لیے تصدیق شدہ ہے۔",
+        variables: ["Ali", "#1042", "3,890"],
+      },
+      {
+        id: "otp_login",
+        name: "otp_login",
+        category: "authentication",
+        language: "en",
+        status: "approved",
+        body: "Your Oveelab code is {{1}}. It expires in 10 minutes.",
+        variables: ["482913"],
+      },
+    ] as Template[],
+  };
 };
 
-type Status = "approved" | "pending" | "rejected";
-
-const TEMPLATES: {
-  name: string; status: Status; category: string; lang: string; when: string; body: string; reason?: string;
-}[] = [
-  {
-    name: "order_confirmation_v2",
-    status: "approved",
-    category: "TRANSACTIONAL",
-    lang: "en",
-    when: "Approved 3d ago",
-    body: "🎉 Hi {{1}}, thanks for your order at {{2}}! Order {{3}} for {{4}} is confirmed. We'll send tracking shortly.",
-  },
-  {
-    name: "shipping_update_v1",
-    status: "approved",
-    category: "TRANSACTIONAL",
-    lang: "en",
-    when: "Approved 12d ago",
-    body: "📦 Your order {{1}} is on its way! Track it here: {{2}}. Estimated delivery: {{3}}.",
-  },
-  {
-    name: "abandoned_cart_h1",
-    status: "pending",
-    category: "MARKETING",
-    lang: "en",
-    when: "Submitted 6h ago",
-    body: "Hey {{1}}, we noticed you left something in your cart at {{2}}. Ready to grab it? {{3}}",
-  },
-  {
-    name: "confirmacion_pedido_es",
-    status: "approved",
-    category: "TRANSACTIONAL",
-    lang: "es-MX",
-    when: "Approved 21d ago",
-    body: "🎉 Hola {{1}}, ¡gracias por tu pedido en {{2}}! Tu pedido {{3}} por {{4}} está confirmado.",
-  },
-  {
-    name: "review_request_v1",
-    status: "rejected",
-    category: "MARKETING",
-    lang: "en",
-    when: "Rejected 2d ago",
-    body: "Hi {{1}}, how did you like your {{2}}? Leave a review for 10% off: {{3}}",
-    reason: "Incentive language not allowed in marketing category.",
-  },
-];
-
-const statusBadge = (s: Status) =>
-  s === "approved" ? <Badge tone="success">Approved</Badge> :
-  s === "pending"  ? <Badge tone="attention">Pending</Badge> :
-                     <Badge tone="critical">Rejected</Badge>;
-
 export default function TemplatesRoute() {
-  const counts = {
-    all: TEMPLATES.length,
-    approved: TEMPLATES.filter((t) => t.status === "approved").length,
-    pending: TEMPLATES.filter((t) => t.status === "pending").length,
-    rejected: TEMPLATES.filter((t) => t.status === "rejected").length,
+  const { templates } = useLoaderData<typeof loader>();
+  const toast = useAppToast();
+
+  const [category, setCategory] = useState<string[]>(["utility", "marketing", "authentication"]);
+  const [statusFilter, setStatusFilter] = useState<string>("all");
+  const [selectedId, setSelectedId] = useState<string>(templates[0]?.id ?? "");
+  const [showNew, setShowNew] = useState(false);
+  const [newName, setNewName] = useState("");
+  const [newCategory, setNewCategory] = useState("marketing");
+  const [newLanguage, setNewLanguage] = useState("en");
+  const [newBody, setNewBody] = useState("");
+
+  const filtered = useMemo(
+    () =>
+      templates.filter(
+        (t) =>
+          category.includes(t.category) &&
+          (statusFilter === "all" || t.status === statusFilter),
+      ),
+    [templates, category, statusFilter],
+  );
+
+  const active = filtered.find((t) => t.id === selectedId) ?? filtered[0];
+
+  const submitNew = () => {
+    if (!newName.trim() || !newBody.trim()) {
+      toast.error("Name and body are required.");
+      return;
+    }
+    toast.success(`"${newName}" submitted to Meta. Approval usually within 24h.`);
+    setShowNew(false);
+    setNewName("");
+    setNewBody("");
   };
+
   return (
     <Page
       title="Templates"
-      subtitle="Meta-approved message templates. Business-initiated messages must use one."
-      primaryAction={{ content: "New template" }}
-      secondaryActions={[{ content: "Sync with Meta" }]}
+      subtitle="Pre-approved message shapes. Meta reviews new templates before you can send them."
+      backAction={{ content: "Dashboard", url: "/app" }}
+      primaryAction={{
+        content: showNew ? "Cancel" : "Submit new template",
+        onAction: () => setShowNew((v) => !v),
+      }}
     >
-      <Layout>
-        <Layout.Section>
-          <InlineStack gap="200" wrap>
-            <Badge>{`All · ${counts.all}`}</Badge>
-            <Badge tone="success">{`Approved · ${counts.approved}`}</Badge>
-            <Badge tone="attention">{`Pending · ${counts.pending}`}</Badge>
-            <Badge tone="critical">{`Rejected · ${counts.rejected}`}</Badge>
-          </InlineStack>
-        </Layout.Section>
-
-        {TEMPLATES.map((t) => (
-          <Layout.Section key={t.name}>
+      <BlockStack gap="500">
+        <Layout>
+          <Layout.Section>
             <Card>
-              <BlockStack gap="300">
-                <InlineStack align="space-between" blockAlign="center">
-                  <InlineStack gap="200" blockAlign="center">
-                    <Text as="h3" variant="headingMd">{t.name}</Text>
-                    {statusBadge(t.status)}
-                  </InlineStack>
-                  <InlineStack gap="200">
-                    <Button size="slim">Edit</Button>
-                    {t.status === "rejected" ? (
-                      <Button size="slim" variant="primary">Resubmit</Button>
-                    ) : null}
-                  </InlineStack>
-                </InlineStack>
-
-                <Box
-                  background="bg-surface-secondary"
-                  padding="400"
-                  borderRadius="200"
-                  borderColor="border"
-                  borderWidth="025"
-                >
-                  <Text as="p">{t.body}</Text>
-                </Box>
-
-                <InlineStack gap="300">
-                  <Text as="span" tone="subdued" variant="bodySm">
-                    {t.category} · {t.lang} · {t.when}
-                  </Text>
-                  {t.reason ? (
-                    <Text as="span" tone="critical" variant="bodySm">
-                      Reason: {t.reason}
-                    </Text>
-                  ) : null}
-                </InlineStack>
+              <BlockStack gap="400">
+                <SectionHeading title="Filters" />
+                <ChoiceList
+                  allowMultiple
+                  title="Category"
+                  titleHidden
+                  choices={[
+                    { label: "Utility", value: "utility" },
+                    { label: "Marketing", value: "marketing" },
+                    { label: "Authentication", value: "authentication" },
+                  ]}
+                  selected={category}
+                  onChange={setCategory}
+                />
+                <Select
+                  label="Status"
+                  value={statusFilter}
+                  onChange={setStatusFilter}
+                  options={[
+                    { label: "All", value: "all" },
+                    { label: "Approved", value: "approved" },
+                    { label: "Pending", value: "pending" },
+                    { label: "Rejected", value: "rejected" },
+                    { label: "Paused", value: "paused" },
+                  ]}
+                />
               </BlockStack>
             </Card>
+
+            <Box paddingBlockStart="500">
+              <Card>
+                <BlockStack gap="300">
+                  <SectionHeading title={`Templates · ${filtered.length}`} />
+                  <BlockStack gap="200">
+                    {filtered.map((t) => (
+                      <TemplateRow
+                        key={t.id}
+                        template={t}
+                        active={t.id === active?.id}
+                        onSelect={() => setSelectedId(t.id)}
+                      />
+                    ))}
+                    {filtered.length === 0 ? (
+                      <Text as="p" tone="subdued" variant="bodyMd">
+                        No templates match this filter.
+                      </Text>
+                    ) : null}
+                  </BlockStack>
+                </BlockStack>
+              </Card>
+            </Box>
+
+            {showNew ? (
+              <Box paddingBlockStart="500">
+                <Card>
+                  <BlockStack gap="400">
+                    <SectionHeading
+                      title="Submit a new template"
+                      subtitle="Meta will review it within 24 hours."
+                    />
+                    <TextField
+                      label="Template name"
+                      autoComplete="off"
+                      value={newName}
+                      onChange={setNewName}
+                      placeholder="lowercase_snake_case"
+                      helpText="Must be unique across your WABA. No spaces, no capitals."
+                    />
+                    <InlineStack gap="400" wrap>
+                      <div style={{ minWidth: 240, flex: 1 }}>
+                        <Select
+                          label="Category"
+                          value={newCategory}
+                          onChange={setNewCategory}
+                          options={[
+                            { label: "Utility", value: "utility" },
+                            { label: "Marketing", value: "marketing" },
+                            { label: "Authentication", value: "authentication" },
+                          ]}
+                        />
+                      </div>
+                      <div style={{ minWidth: 240, flex: 1 }}>
+                        <Select
+                          label="Language"
+                          value={newLanguage}
+                          onChange={setNewLanguage}
+                          options={[
+                            { label: "English", value: "en" },
+                            { label: "Urdu", value: "ur" },
+                            { label: "Arabic", value: "ar" },
+                            { label: "Spanish", value: "es" },
+                          ]}
+                        />
+                      </div>
+                    </InlineStack>
+                    <TextField
+                      label="Body"
+                      autoComplete="off"
+                      multiline={4}
+                      value={newBody}
+                      onChange={setNewBody}
+                      helpText="Use {{1}}, {{2}}… for variables. Meta rejects promotional-only marketing templates without utility."
+                      maxLength={1024}
+                      showCharacterCount
+                    />
+                    <InlineStack align="end" gap="200">
+                      <Button onClick={() => setShowNew(false)}>Cancel</Button>
+                      <Button variant="primary" onClick={submitNew}>
+                        Submit for review
+                      </Button>
+                    </InlineStack>
+                  </BlockStack>
+                </Card>
+              </Box>
+            ) : null}
           </Layout.Section>
-        ))}
-      </Layout>
+
+          <Layout.Section variant="oneThird">
+            {active ? (
+              <BlockStack gap="500">
+                <Card>
+                  <BlockStack gap="400">
+                    <SectionHeading
+                      title={active.name}
+                      subtitle={`${active.category} · ${active.language.toUpperCase()}`}
+                      action={<TemplateStatus status={active.status} />}
+                    />
+                    <InlineStack gap="200" wrap>
+                      <Badge>{`${(active.sends ?? 0).toLocaleString()} sent`}</Badge>
+                      {active.lastUsed ? (
+                        <Badge>{`Last used ${active.lastUsed}`}</Badge>
+                      ) : null}
+                    </InlineStack>
+                    <InlineStack gap="200">
+                      <Button
+                        onClick={() =>
+                          toast.success(`Test send queued for ${active.name}.`)
+                        }
+                      >
+                        Test send
+                      </Button>
+                      <Button
+                        onClick={() => {
+                          navigator.clipboard
+                            ?.writeText(active.name)
+                            .then(() => toast.success("Template name copied."))
+                            .catch(() => toast.error("Copy failed."));
+                        }}
+                      >
+                        Copy name
+                      </Button>
+                      <Button
+                        onClick={() =>
+                          toast.success(`Duplicated as ${active.name}_v2.`)
+                        }
+                      >
+                        Duplicate
+                      </Button>
+                    </InlineStack>
+                  </BlockStack>
+                </Card>
+
+                <Card>
+                  <BlockStack gap="300">
+                    <SectionHeading title="Preview" subtitle="Rendered with sample variables." />
+                    <WhatsAppPreview
+                      messages={[
+                        {
+                          from: "business",
+                          text: renderBody(active),
+                          time: "Now",
+                          template: true,
+                        },
+                      ]}
+                    />
+                    {active.buttons?.length ? (
+                      <InlineStack gap="150" wrap>
+                        {active.buttons.map((b) => (
+                          <Badge key={b}>{`↗ ${b}`}</Badge>
+                        ))}
+                      </InlineStack>
+                    ) : null}
+                    {active.footer ? (
+                      <Text as="span" tone="subdued" variant="bodySm">
+                        {active.footer}
+                      </Text>
+                    ) : null}
+                  </BlockStack>
+                </Card>
+              </BlockStack>
+            ) : (
+              <Card>
+                <Text as="p" tone="subdued" variant="bodyMd">
+                  Pick a template from the list to preview it.
+                </Text>
+              </Card>
+            )}
+          </Layout.Section>
+        </Layout>
+      </BlockStack>
     </Page>
   );
+}
+
+function TemplateRow({
+  template,
+  active,
+  onSelect,
+}: {
+  template: Template;
+  active: boolean;
+  onSelect: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onSelect}
+      style={{
+        all: "unset",
+        cursor: "pointer",
+        display: "block",
+        width: "100%",
+        padding: 12,
+        borderRadius: 8,
+        background: active
+          ? "var(--p-color-bg-surface-selected, var(--p-color-bg-surface))"
+          : "var(--p-color-bg-surface)",
+        border: "1px solid var(--p-color-border)",
+        boxSizing: "border-box",
+      }}
+    >
+      <InlineStack align="space-between" blockAlign="center" gap="300">
+        <BlockStack gap="050" inlineAlign="start">
+          <Text as="span" variant="bodyMd" fontWeight="semibold">
+            {template.name}
+          </Text>
+          <Text as="span" tone="subdued" variant="bodySm" truncate>
+            {template.body}
+          </Text>
+        </BlockStack>
+        <InlineStack gap="150">
+          <Badge>{template.category}</Badge>
+          <Badge>{template.language.toUpperCase()}</Badge>
+          <TemplateStatus status={template.status} />
+        </InlineStack>
+      </InlineStack>
+    </button>
+  );
+}
+
+function renderBody(t: Template): string {
+  let out = t.body;
+  t.variables.forEach((v, i) => {
+    out = out.replace(new RegExp(`{{${i + 1}}}`, "g"), v);
+  });
+  return out;
 }
