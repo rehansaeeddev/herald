@@ -2,13 +2,13 @@ import type { LoaderFunctionArgs } from "@remix-run/node";
 import { useLoaderData } from "@remix-run/react";
 import {
   Badge,
-  Banner,
   BlockStack,
   Button,
   Card,
   ChoiceList,
+  Divider,
+  InlineGrid,
   InlineStack,
-  Layout,
   Link,
   Page,
   Select,
@@ -114,60 +114,84 @@ export default function ChatbotRoute() {
         },
       ]}
     >
-      <Layout>
-        <Layout.Section>
-          <Card>
-            <BlockStack gap="400">
-              <SectionHeading
-                title="Configuration"
-                subtitle="How the bot introduces itself and what tone it uses."
-              />
-              <TextField
-                label="Bot name"
-                autoComplete="off"
-                value={botName}
-                onChange={setBotName}
-                helpText="Customers see this in the first message."
-              />
-              <InlineStack gap="400" wrap>
-                <div style={{ minWidth: 220, flex: 1 }}>
-                  <Select label="Tone" value={tone} options={TONES} onChange={setTone} />
-                </div>
-                <div style={{ minWidth: 220, flex: 1 }}>
-                  <Select label="Language" value={language} options={LANGUAGES} onChange={setLanguage} />
-                </div>
+      <BlockStack gap="500">
+        {/* Configuration — full width, with Human handoff horizontal at the bottom */}
+        <Card>
+          <BlockStack gap="400">
+            <SectionHeading
+              title="Configuration"
+              subtitle="How the bot introduces itself and what tone it uses."
+            />
+            <TextField
+              label="Bot name"
+              autoComplete="off"
+              value={botName}
+              onChange={setBotName}
+              helpText="Customers see this in the first message."
+            />
+            <InlineStack gap="400" wrap>
+              <div style={{ minWidth: 220, flex: 1 }}>
+                <Select label="Tone" value={tone} options={TONES} onChange={setTone} />
+              </div>
+              <div style={{ minWidth: 220, flex: 1 }}>
+                <Select label="Language" value={language} options={LANGUAGES} onChange={setLanguage} />
+              </div>
+            </InlineStack>
+            <BlockStack gap="150">
+              <Text as="span" variant="bodyMd" fontWeight="semibold">
+                Role
+              </Text>
+              <InlineStack gap="200" wrap>
+                {ROLES.map((r) => (
+                  <RolePill
+                    key={r.key}
+                    selected={role === r.key}
+                    label={r.label}
+                    detail={r.detail}
+                    onSelect={() => setRole(r.key)}
+                  />
+                ))}
               </InlineStack>
-              <BlockStack gap="150">
-                <Text as="span" variant="bodyMd" fontWeight="semibold">
-                  Role
-                </Text>
-                <InlineStack gap="200" wrap>
-                  {ROLES.map((r) => (
-                    <RolePill
-                      key={r.key}
-                      selected={role === r.key}
-                      label={r.label}
-                      detail={r.detail}
-                      onSelect={() => setRole(r.key)}
-                    />
-                  ))}
-                </InlineStack>
-              </BlockStack>
-              <TextField
-                label="System prompt"
-                autoComplete="off"
-                multiline={4}
-                value={systemPrompt}
-                onChange={setSystemPrompt}
-                helpText="Anchors every reply. Change it if your brand voice shifts."
-                maxLength={800}
-                showCharacterCount
-              />
             </BlockStack>
-          </Card>
-        </Layout.Section>
+            <TextField
+              label="System prompt"
+              autoComplete="off"
+              multiline={4}
+              value={systemPrompt}
+              onChange={setSystemPrompt}
+              helpText="Anchors every reply. Change it if your brand voice shifts."
+              maxLength={800}
+              showCharacterCount
+            />
 
-        <Layout.Section>
+            <Divider />
+
+            {/* Human handoff — horizontal at the bottom of Configuration */}
+            <BlockStack gap="300">
+              <Text as="span" variant="bodyMd" fontWeight="semibold">
+                Human handoff
+              </Text>
+              <InlineGrid columns={{ xs: 1, sm: 2 }} gap="400">
+                <HandoffRow
+                  label="Escalate when customer asks for an agent"
+                  on={escalateOnAsk}
+                  onToggle={() => setEscalateOnAsk((v) => !v)}
+                />
+                <HandoffRow
+                  label="Escalate after 2 failed answers"
+                  on={escalateOnFail}
+                  onToggle={() => setEscalateOnFail((v) => !v)}
+                />
+              </InlineGrid>
+              <Text as="span" tone="subdued" variant="bodySm">
+                Escalated threads land in Inbox, unassigned, with the bot's transcript.
+              </Text>
+            </BlockStack>
+          </BlockStack>
+        </Card>
+
+        {/* Knowledge base + Preview side by side */}
+        <InlineGrid columns={{ xs: 1, md: 2 }} gap="500">
           <Card>
             <BlockStack gap="400">
               <SectionHeading
@@ -231,47 +255,24 @@ export default function ChatbotRoute() {
               />
             </BlockStack>
           </Card>
-        </Layout.Section>
 
-        <Layout.Section variant="oneThird">
-          <BlockStack gap="500">
-            <Card>
-              <BlockStack gap="400">
-                <SectionHeading title="Human handoff" />
-                <HandoffRow
-                  label="Escalate when customer asks for an agent"
-                  on={escalateOnAsk}
-                  onToggle={() => setEscalateOnAsk((v) => !v)}
-                />
-                <HandoffRow
-                  label="Escalate after 2 failed answers"
-                  on={escalateOnFail}
-                  onToggle={() => setEscalateOnFail((v) => !v)}
-                />
-                <Banner tone="info">
-                  <p>Escalated threads land in Inbox, unassigned, with the bot's transcript.</p>
-                </Banner>
-              </BlockStack>
-            </Card>
-
-            <Card>
-              <BlockStack gap="300">
-                <SectionHeading
-                  title="Preview"
-                  subtitle="Rendered live with your current tone & prompt."
-                />
-                <WhatsAppPreview messages={previewMessages} />
-                <Button
-                  variant="tertiary"
-                  onClick={() => toast.success("Preview refreshed.")}
-                >
-                  Refresh preview
-                </Button>
-              </BlockStack>
-            </Card>
-          </BlockStack>
-        </Layout.Section>
-      </Layout>
+          <Card>
+            <BlockStack gap="300">
+              <SectionHeading
+                title="Preview"
+                subtitle="Rendered live with your current tone & prompt."
+              />
+              <WhatsAppPreview messages={previewMessages} />
+              <Button
+                variant="tertiary"
+                onClick={() => toast.success("Preview refreshed.")}
+              >
+                Refresh preview
+              </Button>
+            </BlockStack>
+          </Card>
+        </InlineGrid>
+      </BlockStack>
     </Page>
   );
 }
