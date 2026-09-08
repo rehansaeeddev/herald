@@ -7,19 +7,34 @@ import {
   BlockStack,
   Box,
   Button,
-  Card,
-  Divider,
   EmptyState,
   Icon,
   InlineStack,
-  Layout,
   Page,
   Popover,
   Text,
   TextField,
 } from "@shopify/polaris";
 import { SearchIcon, SendIcon, ExternalIcon } from "@shopify/polaris-icons";
-import { useMemo, useState } from "react";
+import type { CSSProperties } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+
+// Styled pane that fills the fixed-height inbox and scrolls internally — the
+// WhatsApp two-column shell (list scrolls left, messages scroll middle, header
+// and composer pinned).
+const PANE_STYLE: CSSProperties = {
+  display: "flex",
+  flexDirection: "column",
+  height: "100%",
+  width: "100%",
+  minHeight: 0,
+  background: "var(--p-color-bg-surface)",
+  border: "1px solid var(--p-color-border)",
+  borderRadius: 12,
+  overflow: "hidden",
+};
+
+const SCROLL_STYLE: CSSProperties = { flex: 1, overflowY: "auto", minHeight: 0 };
 
 import { authenticate } from "../shopify.server";
 import { SectionHeading } from "../components/SectionHeading";
@@ -116,6 +131,14 @@ export default function InboxRoute() {
   const unreadCount = conversations.filter((c) => c.unread).length;
   const mineCount = conversations.filter((c) => c.assignedToMe).length;
 
+  // Keep the message list pinned to the newest message when the thread changes
+  // or a reply is sent.
+  const messagesRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = messagesRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [threadMessages, activeId]);
+
   return (
     <Page
       title="Inbox"
@@ -132,9 +155,17 @@ export default function InboxRoute() {
         { content: "Filters", onAction: () => toast.success("Advanced filters coming in Phase 2.") },
       ]}
     >
-      <Layout>
-        <Layout.Section variant="oneThird">
-          <Card padding="0">
+      <div
+        style={{
+          display: "flex",
+          gap: 16,
+          height: "calc(100dvh - 190px)",
+          minHeight: 480,
+        }}
+      >
+        {/* LEFT PANE — conversation list: fixed width, own scroll */}
+        <div style={{ flex: "0 0 340px", maxWidth: 340, minWidth: 0, display: "flex" }}>
+          <div style={PANE_STYLE}>
             <Box padding="400" borderBlockEndWidth="025" borderColor="border">
               <BlockStack gap="300">
                 <TextField
@@ -168,191 +199,208 @@ export default function InboxRoute() {
               </BlockStack>
             </Box>
 
-            {filtered.length === 0 ? (
-              <Box padding="500">
-                <EmptyState
-                  heading="Nothing to show"
-                  action={{ content: "Clear filters", onAction: () => { setFilter("all"); setQuery(""); } }}
-                  image=""
-                >
-                  <p>Try clearing the filter or searching by phone number instead.</p>
-                </EmptyState>
-              </Box>
-            ) : (
-              <BlockStack gap="0">
-                {filtered.map((c) => (
-                  <ConversationRow
-                    key={c.id}
-                    conversation={c}
-                    active={c.id === activeId}
-                    onSelect={() => setActiveId(c.id)}
-                  />
-                ))}
-              </BlockStack>
-            )}
-          </Card>
-        </Layout.Section>
-
-        <Layout.Section>
-          {active ? (
-            <Card padding="0">
-              <Box padding="400" borderBlockEndWidth="025" borderColor="border">
-                <InlineStack align="space-between" blockAlign="center" gap="300" wrap>
-                  <InlineStack gap="300" blockAlign="center">
-                    <Avatar customer name={active.name} />
-                    <BlockStack gap="050">
-                      <Text as="span" variant="bodyMd" fontWeight="semibold">
-                        {active.name}
-                      </Text>
-                      <Text as="span" tone="subdued" variant="bodySm">
-                        {active.phone} · {active.ordersCount} orders · last order {active.lastOrder}
-                      </Text>
-                    </BlockStack>
-                  </InlineStack>
-                  <InlineStack gap="200">
-                    <Popover
-                      active={assignOpen}
-                      onClose={() => setAssignOpen(false)}
-                      activator={
-                        <Button disclosure onClick={() => setAssignOpen((o) => !o)}>
-                          Assign agent
-                        </Button>
-                      }
-                    >
-                      <ActionList
-                        items={[
-                          { content: "Numan", onAction: () => { setAssignOpen(false); toast.success("Assigned to Numan."); } },
-                          { content: "Sana", onAction: () => { setAssignOpen(false); toast.success("Assigned to Sana."); } },
-                          { content: "Chatbot (auto)", onAction: () => { setAssignOpen(false); toast.success("Handed back to chatbot."); } },
-                          { content: "Unassign", destructive: true, onAction: () => { setAssignOpen(false); toast.success("Unassigned."); } },
-                        ]}
-                      />
-                    </Popover>
-                    <Popover
-                      active={tagOpen}
-                      onClose={() => setTagOpen(false)}
-                      activator={
-                        <Button onClick={() => setTagOpen((o) => !o)}>Add tag</Button>
-                      }
-                    >
-                      <ActionList
-                        items={[
-                          { content: "VIP", onAction: () => { setTagOpen(false); toast.success("Tagged VIP."); } },
-                          { content: "Support", onAction: () => { setTagOpen(false); toast.success("Tagged Support."); } },
-                          { content: "Refund", onAction: () => { setTagOpen(false); toast.success("Tagged Refund."); } },
-                        ]}
-                      />
-                    </Popover>
-                    <Button
-                      icon={ExternalIcon}
-                      onClick={() =>
-                        toast.success(`Opening ${active.name} in Shopify admin.`)
-                      }
-                    >
-                      View in Shopify
-                    </Button>
-                  </InlineStack>
-                </InlineStack>
-                {active.tags.length ? (
-                  <Box paddingBlockStart="300">
-                    <InlineStack gap="150" wrap>
-                      {active.tags.map((t) => (
-                        <Badge key={t}>{t}</Badge>
-                      ))}
-                    </InlineStack>
-                  </Box>
-                ) : null}
-              </Box>
-
-              <Box padding="500">
-                <BlockStack gap="300">
-                  <InlineStack align="center">
-                    <Badge>{`Today · ${new Date().toLocaleDateString(undefined, { month: "short", day: "numeric" })}`}</Badge>
-                  </InlineStack>
-                  {threadMessages.map((m) => (
-                    <InlineStack key={m.id} align={m.from === "business" || m.from === "bot" ? "end" : "start"}>
-                      <Box
-                        background="bg-surface"
-                        borderColor="border"
-                        borderWidth="025"
-                        borderRadius="200"
-                        padding="300"
-                        maxWidth="70%"
-                      >
-                        <BlockStack gap="100">
-                          <Text as="p" variant="bodyMd">
-                            {m.text}
-                          </Text>
-                          <InlineStack gap="150">
-                            {m.from === "bot" ? (
-                              <Badge tone="info">Bot</Badge>
-                            ) : null}
-                            {m.template ? (
-                              <Text as="span" tone="subdued" variant="bodySm">
-                                template
-                              </Text>
-                            ) : null}
-                            <Text as="span" tone="subdued" variant="bodySm">
-                              {m.time}
-                            </Text>
-                          </InlineStack>
-                        </BlockStack>
-                      </Box>
-                    </InlineStack>
+            <div style={SCROLL_STYLE}>
+              {filtered.length === 0 ? (
+                <Box padding="500">
+                  <EmptyState
+                    heading="Nothing to show"
+                    action={{ content: "Clear filters", onAction: () => { setFilter("all"); setQuery(""); } }}
+                    image=""
+                  >
+                    <p>Try clearing the filter or searching by phone number instead.</p>
+                  </EmptyState>
+                </Box>
+              ) : (
+                <BlockStack gap="0">
+                  {filtered.map((c) => (
+                    <ConversationRow
+                      key={c.id}
+                      conversation={c}
+                      active={c.id === activeId}
+                      onSelect={() => setActiveId(c.id)}
+                    />
                   ))}
                 </BlockStack>
-              </Box>
+              )}
+            </div>
+          </div>
+        </div>
 
-              <Divider />
-              <Box padding="400">
-                <BlockStack gap="300">
-                  <Text as="span" tone="subdued" variant="bodySm">
-                    <b>23h 12m</b> left in the customer-service window · free-form replies allowed.
-                  </Text>
-                  <TextField
-                    label="Reply"
-                    labelHidden
-                    autoComplete="off"
-                    value={draft}
-                    onChange={(v) => setThreadDrafts((d) => ({ ...d, [active.id]: v }))}
-                    placeholder="Type a reply…"
-                    multiline={2}
-                    connectedRight={
-                      <Button variant="primary" icon={SendIcon} onClick={sendReply}>
-                        Send
+        {/* RIGHT PANE — thread: header pinned, messages scroll, composer pinned */}
+        <div style={{ flex: 1, minWidth: 0, display: "flex" }}>
+          <div style={PANE_STYLE}>
+            {active ? (
+              <>
+                {/* Pinned header */}
+                <Box padding="400" borderBlockEndWidth="025" borderColor="border">
+                  <InlineStack align="space-between" blockAlign="center" gap="300" wrap>
+                    <InlineStack gap="300" blockAlign="center">
+                      <Avatar customer name={active.name} />
+                      <BlockStack gap="050">
+                        <Text as="span" variant="bodyMd" fontWeight="semibold">
+                          {active.name}
+                        </Text>
+                        <Text as="span" tone="subdued" variant="bodySm">
+                          {active.phone} · {active.ordersCount} orders · last order {active.lastOrder}
+                        </Text>
+                      </BlockStack>
+                    </InlineStack>
+                    <InlineStack gap="200">
+                      <Popover
+                        active={assignOpen}
+                        onClose={() => setAssignOpen(false)}
+                        activator={
+                          <Button disclosure onClick={() => setAssignOpen((o) => !o)}>
+                            Assign agent
+                          </Button>
+                        }
+                      >
+                        <ActionList
+                          items={[
+                            { content: "Numan", onAction: () => { setAssignOpen(false); toast.success("Assigned to Numan."); } },
+                            { content: "Sana", onAction: () => { setAssignOpen(false); toast.success("Assigned to Sana."); } },
+                            { content: "Chatbot (auto)", onAction: () => { setAssignOpen(false); toast.success("Handed back to chatbot."); } },
+                            { content: "Unassign", destructive: true, onAction: () => { setAssignOpen(false); toast.success("Unassigned."); } },
+                          ]}
+                        />
+                      </Popover>
+                      <Popover
+                        active={tagOpen}
+                        onClose={() => setTagOpen(false)}
+                        activator={
+                          <Button onClick={() => setTagOpen((o) => !o)}>Add tag</Button>
+                        }
+                      >
+                        <ActionList
+                          items={[
+                            { content: "VIP", onAction: () => { setTagOpen(false); toast.success("Tagged VIP."); } },
+                            { content: "Support", onAction: () => { setTagOpen(false); toast.success("Tagged Support."); } },
+                            { content: "Refund", onAction: () => { setTagOpen(false); toast.success("Tagged Refund."); } },
+                          ]}
+                        />
+                      </Popover>
+                      <Button
+                        icon={ExternalIcon}
+                        onClick={() =>
+                          toast.success(`Opening ${active.name} in Shopify admin.`)
+                        }
+                      >
+                        View in Shopify
                       </Button>
-                    }
-                  />
-                  <InlineStack gap="200">
-                    <Button
-                      variant="tertiary"
-                      onClick={() => toast.success("Template picker opens next.")}
-                    >
-                      Insert template
-                    </Button>
-                    <Button
-                      variant="tertiary"
-                      onClick={() => toast.success("Attachment picker opens next.")}
-                    >
-                      Attach image
-                    </Button>
-                    <Button
-                      variant="tertiary"
-                      onClick={() =>
-                        toast.success(
-                          `Saved as a snippet for future replies to ${active.name}.`,
-                        )
-                      }
-                    >
-                      Save as snippet
-                    </Button>
+                    </InlineStack>
                   </InlineStack>
-                </BlockStack>
+                  {active.tags.length ? (
+                    <Box paddingBlockStart="300">
+                      <InlineStack gap="150" wrap>
+                        {active.tags.map((t) => (
+                          <Badge key={t}>{t}</Badge>
+                        ))}
+                      </InlineStack>
+                    </Box>
+                  ) : null}
+                </Box>
+
+                {/* Scrollable messages */}
+                <div ref={messagesRef} style={SCROLL_STYLE}>
+                  <Box padding="500">
+                    <BlockStack gap="300">
+                      <InlineStack align="center">
+                        <Badge>{`Today · ${new Date().toLocaleDateString(undefined, { month: "short", day: "numeric" })}`}</Badge>
+                      </InlineStack>
+                      {threadMessages.map((m) => (
+                        <InlineStack key={m.id} align={m.from === "business" || m.from === "bot" ? "end" : "start"}>
+                          <Box
+                            background="bg-surface"
+                            borderColor="border"
+                            borderWidth="025"
+                            borderRadius="200"
+                            padding="300"
+                            maxWidth="70%"
+                          >
+                            <BlockStack gap="100">
+                              <Text as="p" variant="bodyMd">
+                                {m.text}
+                              </Text>
+                              <InlineStack gap="150">
+                                {m.from === "bot" ? (
+                                  <Badge tone="info">Bot</Badge>
+                                ) : null}
+                                {m.template ? (
+                                  <Text as="span" tone="subdued" variant="bodySm">
+                                    template
+                                  </Text>
+                                ) : null}
+                                <Text as="span" tone="subdued" variant="bodySm">
+                                  {m.time}
+                                </Text>
+                              </InlineStack>
+                            </BlockStack>
+                          </Box>
+                        </InlineStack>
+                      ))}
+                    </BlockStack>
+                  </Box>
+                </div>
+
+                {/* Pinned composer */}
+                <div style={{ borderTop: "1px solid var(--p-color-border)" }}>
+                  <Box padding="400">
+                    <BlockStack gap="300">
+                      <Text as="span" tone="subdued" variant="bodySm">
+                        <b>23h 12m</b> left in the customer-service window · free-form replies allowed.
+                      </Text>
+                      <TextField
+                        label="Reply"
+                        labelHidden
+                        autoComplete="off"
+                        value={draft}
+                        onChange={(v) => setThreadDrafts((d) => ({ ...d, [active.id]: v }))}
+                        placeholder="Type a reply…"
+                        multiline={2}
+                        connectedRight={
+                          <Button variant="primary" icon={SendIcon} onClick={sendReply}>
+                            Send
+                          </Button>
+                        }
+                      />
+                      <InlineStack gap="200">
+                        <Button
+                          variant="tertiary"
+                          onClick={() => toast.success("Template picker opens next.")}
+                        >
+                          Insert template
+                        </Button>
+                        <Button
+                          variant="tertiary"
+                          onClick={() => toast.success("Attachment picker opens next.")}
+                        >
+                          Attach image
+                        </Button>
+                        <Button
+                          variant="tertiary"
+                          onClick={() =>
+                            toast.success(
+                              `Saved as a snippet for future replies to ${active.name}.`,
+                            )
+                          }
+                        >
+                          Save as snippet
+                        </Button>
+                      </InlineStack>
+                    </BlockStack>
+                  </Box>
+                </div>
+              </>
+            ) : (
+              <Box padding="500">
+                <Text as="p" tone="subdued" variant="bodyMd">
+                  Select a conversation to see the thread.
+                </Text>
               </Box>
-            </Card>
-          ) : null}
-        </Layout.Section>
-      </Layout>
+            )}
+          </div>
+        </div>
+      </div>
     </Page>
   );
 }
