@@ -20,41 +20,79 @@ import { authenticate } from "../shopify.server";
 import { SectionHeading } from "../components/SectionHeading";
 import { ConnectionStatus } from "../components/StatusBadge";
 import { ClickToChatQR } from "../components/ClickToChatQR";
+import { getSafeConnection, updateConnectionField } from "../lib/connection.server";
 import { useAppToast } from "../hooks/useAppToast";
 import { useFetcherToast } from "../hooks/useFetcherToast";
 
+// Settings field name -> WhatsAppConnection column. Fields not listed are not
+// persisted from this page (the access token is managed on the Connection page).
+const FIELD_MAP: Record<string, string> = {
+  phoneNumberId: "phoneNumberId",
+  wabaId: "wabaId",
+  displayName: "displayName",
+  timezone: "timezone",
+  businessCategory: "businessCategory",
+  businessDescription: "businessDescription",
+  webhookVerifyToken: "webhookVerifyToken",
+  signatureVerification: "signatureVerification",
+  defaultLanguage: "defaultLanguage",
+  defaultQuietHours: "quietHours",
+  allowMarketing: "allowMarketing",
+  allowUtility: "allowUtility",
+  requireOptIn: "requireOptIn",
+};
+
+const BOOLEAN_FIELDS = new Set([
+  "signatureVerification",
+  "allowMarketing",
+  "allowUtility",
+  "requireOptIn",
+]);
+
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   const { session } = await authenticate.admin(request);
+  const c = await getSafeConnection(session.shop);
+  const shopSlug = session.shop.replace(/\./g, "-");
   return {
     shop: session.shop,
+    connected: c?.status === "connected",
     settings: {
-      phoneNumberId: "1288672921002961",
-      wabaId: "2865168097215597",
-      accessToken: "EAAYZBBcZBZARLcBSRmR•••••••••••••••••••",
-      displayName: "Oveelab",
-      timezone: "Asia/Karachi",
-      businessCategory: "retail",
-      businessDescription: "Everyday essentials shipped across Pakistan.",
-      webhookUrl:
-        "https://api.herald.app/webhooks/meta/oveelab-myshopify-com",
-      webhookVerifyToken: "herald_oveelab_2026",
-      signatureVerification: true,
-      defaultLanguage: "en",
-      defaultQuietHours: "22:00-08:00",
-      allowMarketing: true,
-      allowUtility: true,
-      requireOptIn: true,
+      phoneNumberId: c?.phoneNumberId ?? "",
+      wabaId: c?.wabaId ?? "",
+      // Never send the real token to the client — a masked marker if one exists.
+      accessToken: c?.hasToken ? "••••••••••••••••••••" : "",
+      displayName: c?.displayName ?? "",
+      timezone: c?.timezone ?? "Asia/Karachi",
+      businessCategory: c?.businessCategory ?? "retail",
+      businessDescription: c?.businessDescription ?? "",
+      webhookUrl: `https://api.herald.app/webhooks/meta/${shopSlug}`,
+      webhookVerifyToken: c?.webhookVerifyToken ?? "",
+      signatureVerification: c?.signatureVerification ?? true,
+      defaultLanguage: c?.defaultLanguage ?? "en",
+      defaultQuietHours: c?.quietHours ?? "22:00-08:00",
+      allowMarketing: c?.allowMarketing ?? true,
+      allowUtility: c?.allowUtility ?? true,
+      requireOptIn: c?.requireOptIn ?? true,
     },
   };
 };
 
 export const action = async ({ request }: ActionFunctionArgs) => {
-  await authenticate.admin(request);
+  const { session } = await authenticate.admin(request);
   const formData = await request.formData();
-  // Autosave happy path — real persistence lands with the multi-tenant data
-  // model. For now confirm receipt so the toast fires and the button is
-  // visibly "connected".
-  return { ok: true, savedField: String(formData.get("field") ?? "settings") };
+  const field = String(formData.get("field") ?? "");
+  const rawValue = String(formData.get("value") ?? "");
+
+  const column = FIELD_MAP[field];
+  if (!column) {
+    // Fields we intentionally don't persist here (e.g. accessToken).
+    return { ok: true, savedField: field, skipped: true };
+  }
+  const value: string | boolean = BOOLEAN_FIELDS.has(field)
+    ? rawValue === "true"
+    : rawValue;
+  await updateConnectionField(session.shop, column, value);
+  return { ok: true, savedField: field };
 };
 
 export default function SettingsRoute() {

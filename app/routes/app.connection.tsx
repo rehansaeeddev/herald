@@ -22,20 +22,21 @@ import { SectionHeading } from "../components/SectionHeading";
 import { ConnectionStatus } from "../components/StatusBadge";
 import { EmbeddedSignupButton } from "../components/EmbeddedSignupButton";
 import { MetaSetupGuide } from "../components/MetaSetupGuide";
+import { getSafeConnection } from "../lib/connection.server";
 import { useAppToast } from "../hooks/useAppToast";
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
-  await authenticate.admin(request);
+  const { session } = await authenticate.admin(request);
+  const conn = await getSafeConnection(session.shop);
   return {
-    // Wired to real values once the merchant connects. Empty configId keeps the
-    // Embedded Signup button in "setup pending" until Meta grants Tech Provider
-    // status and you add META_CONFIG_ID to the env.
+    // Empty configId keeps the Embedded Signup button in "setup pending" until
+    // Meta grants Tech Provider status and you add META_CONFIG_ID to the env.
     metaAppId: process.env.META_APP_ID ?? "",
     metaConfigId: process.env.META_CONFIG_ID ?? "",
     connection: {
-      connected: false,
-      phone: "",
-      wabaId: "",
+      connected: conn?.status === "connected",
+      phone: conn?.phoneNumber ?? conn?.phoneNumberId ?? "",
+      wabaId: conn?.wabaId ?? "",
     },
   };
 };
