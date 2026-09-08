@@ -17,6 +17,7 @@ import {
 import { authenticate } from "../shopify.server";
 import { StatTile } from "../components/StatTile";
 import { SectionHeading } from "../components/SectionHeading";
+import { Dot } from "../components/Dot";
 import { useAppToast } from "../hooks/useAppToast";
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
@@ -183,9 +184,9 @@ export default function DashboardRoute() {
                 />
                 <BlockStack gap="200">
                   {data.activity.map(([text, when, tone], i) => (
-                    <InlineStack key={i} align="space-between" blockAlign="center" gap="300">
-                      <InlineStack gap="200" blockAlign="center">
-                        <Badge tone={tone}> </Badge>
+                    <InlineStack key={i} align="space-between" blockAlign="center" gap="300" wrap={false}>
+                      <InlineStack gap="200" blockAlign="center" wrap={false}>
+                        <Dot tone={tone} />
                         <Text as="span" variant="bodyMd">{text}</Text>
                       </InlineStack>
                       <Text as="span" tone="subdued" variant="bodySm">{when}</Text>
@@ -221,7 +222,7 @@ export default function DashboardRoute() {
                   {data.health.map(([label, value, tone]) => (
                     <InlineStack key={label} align="space-between" blockAlign="center">
                       <InlineStack gap="200" blockAlign="center">
-                        <Badge tone={tone}> </Badge>
+                        <Dot tone={tone} />
                         <Text as="span" variant="bodyMd">{label}</Text>
                       </InlineStack>
                       <Text as="span" tone="subdued" variant="bodySm" numeric>

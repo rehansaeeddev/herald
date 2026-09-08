@@ -23,6 +23,7 @@ import { useMemo, useState } from "react";
 
 import { authenticate } from "../shopify.server";
 import { SectionHeading } from "../components/SectionHeading";
+import { Dot } from "../components/Dot";
 import { useAppToast } from "../hooks/useAppToast";
 
 type Filter = "all" | "unread" | "mine";
@@ -147,7 +148,7 @@ export default function InboxRoute() {
                   clearButton
                   onClearButtonClick={() => setQuery("")}
                 />
-                <InlineStack gap="150" wrap>
+                <InlineStack gap="150" wrap={false} align="start">
                   <FilterChip
                     label={`All · ${conversations.length}`}
                     active={filter === "all"}
@@ -159,7 +160,7 @@ export default function InboxRoute() {
                     onClick={() => setFilter("unread")}
                   />
                   <FilterChip
-                    label={`Assigned to me · ${mineCount}`}
+                    label={`Mine · ${mineCount}`}
                     active={filter === "mine"}
                     onClick={() => setFilter("mine")}
                   />
@@ -399,11 +400,11 @@ function ConversationRow({
             ) : null}
           </BlockStack>
         </InlineStack>
-        <BlockStack gap="100" inlineAlign="end">
+        <BlockStack gap="150" inlineAlign="end">
           <Text as="span" tone="subdued" variant="bodySm">
             {conversation.when}
           </Text>
-          {conversation.unread ? <Badge tone="info" size="small"> </Badge> : null}
+          {conversation.unread ? <Dot tone="info" /> : null}
         </BlockStack>
       </InlineStack>
     </button>
