@@ -8,8 +8,8 @@ import {
   Button,
   Card,
   ChoiceList,
+  Divider,
   InlineStack,
-  Layout,
   Page,
   Popover,
   Select,
@@ -134,22 +134,56 @@ export default function AutomationsRoute() {
       }}
     >
       <BlockStack gap="500">
-        {sections.map((section) => (
-          <Layout key={section.key}>
-            <Layout.Section>
-              <Card>
-                <BlockStack gap="400">
-                  <SectionHeading title={section.title} subtitle={section.description} />
-                  <BlockStack gap="300">
-                    {section.items.map((a) => (
-                      <AutomationRow key={a.id} automation={a} />
+        {/* Transactional + Recovery share one card to save vertical space;
+            Custom (and anything after) stays in its own card. */}
+        {(() => {
+          const grouped = sections.filter(
+            (s) => s.key === "transactional" || s.key === "recovery",
+          );
+          const rest = sections.filter(
+            (s) => s.key !== "transactional" && s.key !== "recovery",
+          );
+          return (
+            <>
+              {grouped.length ? (
+                <Card>
+                  <BlockStack gap="500">
+                    {grouped.map((section, i) => (
+                      <BlockStack key={section.key} gap="400">
+                        {i > 0 ? <Divider /> : null}
+                        <SectionHeading
+                          title={section.title}
+                          subtitle={section.description}
+                        />
+                        <BlockStack gap="300">
+                          {section.items.map((a) => (
+                            <AutomationRow key={a.id} automation={a} />
+                          ))}
+                        </BlockStack>
+                      </BlockStack>
                     ))}
                   </BlockStack>
-                </BlockStack>
-              </Card>
-            </Layout.Section>
-          </Layout>
-        ))}
+                </Card>
+              ) : null}
+
+              {rest.map((section) => (
+                <Card key={section.key}>
+                  <BlockStack gap="400">
+                    <SectionHeading
+                      title={section.title}
+                      subtitle={section.description}
+                    />
+                    <BlockStack gap="300">
+                      {section.items.map((a) => (
+                        <AutomationRow key={a.id} automation={a} />
+                      ))}
+                    </BlockStack>
+                  </BlockStack>
+                </Card>
+              ))}
+            </>
+          );
+        })()}
 
         {showNew ? (
           <Card>
