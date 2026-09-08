@@ -156,7 +156,7 @@ export default function ChatbotRoute() {
             <TextField
               label="System prompt"
               autoComplete="off"
-              multiline={4}
+              multiline={2}
               value={systemPrompt}
               onChange={setSystemPrompt}
               helpText="Anchors every reply. Change it if your brand voice shifts."
