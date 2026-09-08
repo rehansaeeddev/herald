@@ -7,6 +7,7 @@ import {
   Button,
   Card,
   DataTable,
+  InlineGrid,
   InlineStack,
   Layout,
   Page,
@@ -97,14 +98,14 @@ export default function AnalyticsRoute() {
 
         <Layout>
           <Layout.Section>
-            <InlineStack gap="400" wrap>
+            <InlineGrid columns={{ xs: 1, sm: 2, md: 3 }} gap="400">
               <StatTile label="Messages sent" value={summary.sent} tone="success" hint="▲ vs previous window" />
               <StatTile label="Delivery rate" value={summary.delivered} tone="success" />
               <StatTile label="Read rate" value={summary.read} />
               <StatTile label="Reply rate" value={summary.replied} tone="success" />
               <StatTile label="Revenue influenced" value={summary.revenue} tone="success" href="#" />
               <StatTile label="Conversations" value={summary.conversations} />
-            </InlineStack>
+            </InlineGrid>
           </Layout.Section>
 
           <Layout.Section>

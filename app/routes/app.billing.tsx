@@ -8,6 +8,7 @@ import {
   Button,
   Card,
   DataTable,
+  InlineGrid,
   InlineStack,
   Layout,
   List,
@@ -115,7 +116,7 @@ export default function BillingRoute() {
           </Layout.Section>
 
           <Layout.Section>
-            <InlineStack gap="400" wrap>
+            <InlineGrid columns={{ xs: 1, sm: 3 }} gap="400">
               <StatTile
                 label="Plan"
                 value={planName(currentPlan)}
@@ -133,7 +134,7 @@ export default function BillingRoute() {
                 hint={`Charged at ${conversations.overageRate} per extra conversation`}
                 tone={conversations.overage > 0 ? "warning" : "default"}
               />
-            </InlineStack>
+            </InlineGrid>
           </Layout.Section>
 
           <Layout.Section>
@@ -143,7 +144,7 @@ export default function BillingRoute() {
                   title="Change plan"
                   subtitle="Prices in USD. Applied at the next renewal — no partial-month charges."
                 />
-                <InlineStack gap="400" wrap>
+                <InlineGrid columns={{ xs: 1, sm: 3 }} gap="400">
                   {PLANS.map((p) => (
                     <PlanCard
                       key={p.key}
@@ -153,7 +154,7 @@ export default function BillingRoute() {
                       onSelect={() => setSelected(p.key)}
                     />
                   ))}
-                </InlineStack>
+                </InlineGrid>
               </BlockStack>
             </Card>
           </Layout.Section>
@@ -221,7 +222,7 @@ function PlanCard({
         all: "unset",
         cursor: "pointer",
         display: "block",
-        minWidth: 240,
+        width: "100%",
         padding: 16,
         borderRadius: 8,
         border: `1px solid var(--p-color-border${selected ? "-emphasis" : ""})`,

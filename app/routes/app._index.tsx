@@ -7,6 +7,7 @@ import {
   Button,
   Card,
   DataTable,
+  InlineGrid,
   InlineStack,
   Layout,
   Page,
@@ -143,7 +144,7 @@ export default function DashboardRoute() {
           </Layout.Section>
 
           <Layout.Section>
-            <InlineStack gap="400" wrap>
+            <InlineGrid columns={{ xs: 1, sm: 2, md: 4 }} gap="400">
               <StatTile
                 label="Messages sent"
                 value={data.stats.messagesSent}
@@ -169,7 +170,7 @@ export default function DashboardRoute() {
                 tone="success"
                 href="/app/analytics"
               />
-            </InlineStack>
+            </InlineGrid>
           </Layout.Section>
 
           <Layout.Section>

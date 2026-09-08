@@ -19,6 +19,11 @@ const TONE_TO_TEXT: Record<Tone, "subdued" | "success" | "caution" | "critical">
   critical: "critical",
 };
 
+/**
+ * A KPI tile. It fills the width of its container (a grid cell), so lay these
+ * out with Polaris <InlineGrid> for equal, responsive columns — never a fixed
+ * minWidth in an InlineStack, which overflows the narrow embedded iframe.
+ */
 export function StatTile({ label, value, tone = "default", href, icon, hint }: StatTileProps) {
   const inner = (
     <Box
@@ -27,12 +32,13 @@ export function StatTile({ label, value, tone = "default", href, icon, hint }: S
       borderWidth="025"
       borderRadius="300"
       padding="400"
-      minWidth="220px"
+      width="100%"
+      minHeight="100%"
     >
       <BlockStack gap="150">
-        <InlineStack gap="200" blockAlign="center">
+        <InlineStack gap="200" blockAlign="center" wrap={false}>
           {icon}
-          <Text as="span" tone="subdued" variant="bodySm">
+          <Text as="span" tone="subdued" variant="bodySm" truncate>
             {label}
           </Text>
         </InlineStack>

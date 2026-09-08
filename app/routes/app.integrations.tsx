@@ -6,6 +6,7 @@ import {
   Box,
   Button,
   Card,
+  InlineGrid,
   InlineStack,
   Layout,
   Page,
@@ -74,7 +75,7 @@ export default function IntegrationsRoute() {
             <Card>
               <BlockStack gap="400">
                 <SectionHeading title="Available" />
-                <InlineStack gap="400" wrap>
+                <InlineGrid columns={{ xs: 1, sm: 2, md: 3 }} gap="400">
                   {integrations.map((i) => (
                     <IntegrationCard
                       key={i.key}
@@ -83,7 +84,7 @@ export default function IntegrationsRoute() {
                       onToggle={() => toggle(i)}
                     />
                   ))}
-                </InlineStack>
+                </InlineGrid>
               </BlockStack>
             </Card>
           </Layout.Section>
@@ -109,7 +110,7 @@ function IntegrationCard({
       borderWidth="025"
       borderRadius="300"
       padding="400"
-      minWidth="280px"
+      width="100%"
     >
       <BlockStack gap="300">
         <InlineStack align="space-between" blockAlign="center">
