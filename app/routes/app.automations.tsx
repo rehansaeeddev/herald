@@ -8,7 +8,7 @@ import {
   Button,
   Card,
   ChoiceList,
-  Divider,
+  InlineGrid,
   InlineStack,
   Page,
   Popover,
@@ -134,8 +134,8 @@ export default function AutomationsRoute() {
       }}
     >
       <BlockStack gap="500">
-        {/* Transactional + Recovery share one card to save vertical space;
-            Custom (and anything after) stays in its own card. */}
+        {/* Transactional + Recovery sit side by side (two columns) to save
+            vertical space; Custom (and anything after) stays full width below. */}
         {(() => {
           const grouped = sections.filter(
             (s) => s.key === "transactional" || s.key === "recovery",
@@ -143,44 +143,26 @@ export default function AutomationsRoute() {
           const rest = sections.filter(
             (s) => s.key !== "transactional" && s.key !== "recovery",
           );
+          const renderCard = (section: Section) => (
+            <Card key={section.key}>
+              <BlockStack gap="400">
+                <SectionHeading title={section.title} subtitle={section.description} />
+                <BlockStack gap="300">
+                  {section.items.map((a) => (
+                    <AutomationRow key={a.id} automation={a} />
+                  ))}
+                </BlockStack>
+              </BlockStack>
+            </Card>
+          );
           return (
             <>
               {grouped.length ? (
-                <Card>
-                  <BlockStack gap="500">
-                    {grouped.map((section, i) => (
-                      <BlockStack key={section.key} gap="400">
-                        {i > 0 ? <Divider /> : null}
-                        <SectionHeading
-                          title={section.title}
-                          subtitle={section.description}
-                        />
-                        <BlockStack gap="300">
-                          {section.items.map((a) => (
-                            <AutomationRow key={a.id} automation={a} />
-                          ))}
-                        </BlockStack>
-                      </BlockStack>
-                    ))}
-                  </BlockStack>
-                </Card>
+                <InlineGrid columns={{ xs: 1, md: 2 }} gap="500">
+                  {grouped.map(renderCard)}
+                </InlineGrid>
               ) : null}
-
-              {rest.map((section) => (
-                <Card key={section.key}>
-                  <BlockStack gap="400">
-                    <SectionHeading
-                      title={section.title}
-                      subtitle={section.description}
-                    />
-                    <BlockStack gap="300">
-                      {section.items.map((a) => (
-                        <AutomationRow key={a.id} automation={a} />
-                      ))}
-                    </BlockStack>
-                  </BlockStack>
-                </Card>
-              ))}
+              {rest.map(renderCard)}
             </>
           );
         })()}
