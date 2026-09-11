@@ -26,12 +26,17 @@ export default function App() {
   return (
     <AppProvider isEmbeddedApp apiKey={apiKey}>
       <NavMenu>
+        {/* Phase 1 — basic WhatsApp Business API: connect a number, send/receive,
+            manage templates. The feature pages below are parked (routes still
+            exist) until the core API flow + Meta connection are done. */}
         <Link to="/app" rel="home">Dashboard</Link>
         <Link to="/app/connection">Connection</Link>
         <Link to="/app/inbox">Inbox</Link>
+        <Link to="/app/templates">Templates</Link>
+        <Link to="/app/settings">Settings</Link>
+        {/* Parked — re-enable after the basic WBA API + Meta work:
         <Link to="/app/automations">Automations</Link>
         <Link to="/app/chatbot">AI Chatbot</Link>
-        <Link to="/app/templates">Templates</Link>
         <Link to="/app/campaigns">Campaigns</Link>
         <Link to="/app/contacts">Contacts</Link>
         <Link to="/app/segments">Segments</Link>
@@ -39,7 +44,7 @@ export default function App() {
         <Link to="/app/team">Team</Link>
         <Link to="/app/integrations">Integrations</Link>
         <Link to="/app/billing">Billing</Link>
-        <Link to="/app/settings">Settings</Link>
+        */}
       </NavMenu>
       <Outlet />
     </AppProvider>
