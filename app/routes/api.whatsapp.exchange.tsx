@@ -1,19 +1,12 @@
 import type { ActionFunctionArgs } from "@remix-run/node";
 import { authenticate } from "../shopify.server";
-import {
-  saveManualConnection,
-  saveEmbeddedConnection,
-} from "../lib/connection.server";
+import { saveEmbeddedConnection } from "../lib/connection.server";
 import db from "../db.server";
 
 /**
- * Connects a merchant's WhatsApp account — from either the Embedded Signup
- * popup or a manual credential paste — and persists it (token encrypted).
- *
- * For embedded_signup, the browser gives us an authorization `code`. The real
- * token exchange (documented below) needs META_APP_SECRET and runs server-side.
- * Until Tech Provider approval lands, we persist the ids and mark the row so the
- * UI reflects a real connection; the token exchange is the one remaining wire.
+ * Connects a merchant's WhatsApp account via the Embedded Signup popup and
+ * persists it (token encrypted). The browser gives us an authorization `code`;
+ * the token exchange runs server-side with META_APP_SECRET.
  */
 export const action = async ({ request }: ActionFunctionArgs) => {
   const { session } = await authenticate.admin(request);
@@ -22,18 +15,6 @@ export const action = async ({ request }: ActionFunctionArgs) => {
   const intent = String(form.get("intent") ?? "");
 
   try {
-    if (intent === "manual") {
-      const phoneNumberId = String(form.get("phoneNumberId") ?? "").trim();
-      const wabaId = String(form.get("wabaId") ?? "").trim();
-      const accessToken = String(form.get("accessToken") ?? "").trim();
-      if (!phoneNumberId || !wabaId || !accessToken) {
-        return { ok: false, error: "All three fields are required." };
-      }
-      await saveManualConnection(shop, { phoneNumberId, wabaId, accessToken });
-      await logEvent(shop, "system", "success", "WhatsApp connected manually");
-      return { ok: true, method: "manual" };
-    }
-
     if (intent === "embedded_signup") {
       const code = String(form.get("code") ?? "");
       const phoneNumberId = String(form.get("phoneNumberId") ?? "") || undefined;
