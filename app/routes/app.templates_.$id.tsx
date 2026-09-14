@@ -1,6 +1,5 @@
-import type { LoaderFunctionArgs } from "@remix-run/node";
-import { json } from "@remix-run/node";
-import { useLoaderData, useNavigate } from "@remix-run/react";
+import type { LoaderFunctionArgs } from "react-router";
+import { useLoaderData, useNavigate } from "react-router";
 import {
   Badge,
   Banner,
@@ -40,7 +39,7 @@ export const loader = async ({ request, params }: LoaderFunctionArgs) => {
   await authenticate.admin(request);
   const template = getTemplate(params.id ?? "");
   if (!template) throw new Response("Template not found", { status: 404 });
-  return json({ template });
+  return { template };
 };
 
 /** Status → banner tone + copy shown at the top of the editor. */

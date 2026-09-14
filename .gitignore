@@ -29,3 +29,6 @@ scripts/dev-stable.sh
 
 # Stray empty DB if a query is run from repo root (real DB is prisma/dev.sqlite)
 /dev.sqlite
+
+# React Router generated types
+/.react-router/
