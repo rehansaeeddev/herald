@@ -193,13 +193,15 @@ export default function InboxRoute() {
 
   const unreadCount = conversations.filter((c) => c.unread).length;
 
-  // Toast + reset the composer once a reply returns.
+  // Reset the composer once a reply returns. The message is recorded in the
+  // thread either way (a failed send shows a red ! tick), so clear the draft to
+  // avoid a duplicate; toast on failure. (If auth fails the action returns no
+  // data, so the draft is kept and nothing is lost.)
   useEffect(() => {
     if (replyFetcher.state === "idle" && replyFetcher.data) {
-      if (replyFetcher.data.ok) {
-        setDraft("");
-      } else {
-        toast.error(replyFetcher.data.error ?? "Send failed.");
+      setDraft("");
+      if (!replyFetcher.data.ok) {
+        toast.error(replyFetcher.data.error ?? "Send failed — see the thread.");
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
