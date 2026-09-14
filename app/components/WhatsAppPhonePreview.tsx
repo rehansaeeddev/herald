@@ -144,31 +144,33 @@ export function WhatsAppPhonePreview({
             }}
           />
 
-          {/* iOS WhatsApp nav bar: chevron (left), centered contact, icons (right) */}
+          {/* iOS WhatsApp nav bar: contact centered in normal flow (so it never
+              clips), chevron + icons anchored to the sides. Extra top padding
+              clears the Dynamic Island. */}
           <div
             style={{
               position: "relative",
               display: "flex",
-              alignItems: "center",
-              padding: "2px 12px 8px",
+              justifyContent: "center",
+              padding: "20px 46px 10px",
               borderBottom: "0.5px solid #d1d1d6",
-              minHeight: 46,
             }}
           >
-            <span style={{ color: WA_GREEN, fontSize: 26, lineHeight: 1, zIndex: 1 }}>‹</span>
-
-            {/* Centered contact */}
-            <div
+            <span
               style={{
                 position: "absolute",
-                left: 0,
-                right: 0,
-                display: "flex",
-                flexDirection: "column",
-                alignItems: "center",
-                pointerEvents: "none",
+                left: 12,
+                bottom: 16,
+                color: WA_GREEN,
+                fontSize: 26,
+                lineHeight: 1,
               }}
             >
+              ‹
+            </span>
+
+            {/* Centered contact (normal flow → nav bar grows to fit) */}
+            <div style={{ display: "flex", flexDirection: "column", alignItems: "center" }}>
               <div
                 style={{
                   width: 30,
@@ -188,10 +190,19 @@ export function WhatsAppPhonePreview({
               <span style={{ fontSize: 12, fontWeight: 600, color: "#000", marginTop: 2 }}>
                 {businessName}
               </span>
-              <span style={{ fontSize: 9.5, color: IOS_GREY }}>online</span>
+              <span style={{ fontSize: 9.5, color: IOS_GREY, marginTop: 1 }}>online</span>
             </div>
 
-            <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 16, zIndex: 1 }}>
+            <div
+              style={{
+                position: "absolute",
+                right: 12,
+                bottom: 14,
+                display: "flex",
+                alignItems: "center",
+                gap: 16,
+              }}
+            >
               <VideoIcon />
               <PhoneIcon />
             </div>
