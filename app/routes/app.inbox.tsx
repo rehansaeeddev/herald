@@ -307,37 +307,42 @@ export default function InboxRoute() {
                       <InlineStack align="center">
                         <Badge>{`Today · ${new Date().toLocaleDateString(undefined, { month: "short", day: "numeric" })}`}</Badge>
                       </InlineStack>
-                      {threadMessages.map((m) => (
-                        <InlineStack key={m.id} align={m.from === "business" || m.from === "bot" ? "end" : "start"}>
-                          <Box
-                            background="bg-surface"
-                            borderColor="border"
-                            borderWidth="025"
-                            borderRadius="200"
-                            padding="300"
-                            maxWidth="70%"
-                          >
-                            <BlockStack gap="100">
-                              <Text as="p" variant="bodyMd">
-                                {m.text}
-                              </Text>
-                              <InlineStack gap="150">
-                                {m.from === "bot" ? (
-                                  <Badge>Bot</Badge>
-                                ) : null}
-                                {m.template ? (
-                                  <Text as="span" tone="subdued" variant="bodySm">
-                                    template
-                                  </Text>
-                                ) : null}
-                                <Text as="span" tone="subdued" variant="bodySm">
-                                  {m.time}
+                      {threadMessages.map((m) => {
+                        const outgoing = m.from === "business" || m.from === "bot";
+                        return (
+                          <InlineStack key={m.id} align={outgoing ? "end" : "start"}>
+                            <Box
+                              background={outgoing ? "bg-surface-secondary" : "bg-surface"}
+                              borderColor="border"
+                              borderWidth="025"
+                              borderRadius="300"
+                              padding="300"
+                              maxWidth="72%"
+                            >
+                              <BlockStack gap="100">
+                                <Text as="p" variant="bodyMd">
+                                  {m.text}
                                 </Text>
-                              </InlineStack>
-                            </BlockStack>
-                          </Box>
-                        </InlineStack>
-                      ))}
+                                <InlineStack
+                                  gap="150"
+                                  blockAlign="center"
+                                  align={outgoing ? "end" : "start"}
+                                >
+                                  {m.from === "bot" ? <Badge size="small">Bot</Badge> : null}
+                                  {m.template ? (
+                                    <Text as="span" tone="subdued" variant="bodySm">
+                                      Template
+                                    </Text>
+                                  ) : null}
+                                  <Text as="span" tone="subdued" variant="bodySm">
+                                    {m.time}
+                                  </Text>
+                                </InlineStack>
+                              </BlockStack>
+                            </Box>
+                          </InlineStack>
+                        );
+                      })}
                     </BlockStack>
                   </Box>
                 </div>
