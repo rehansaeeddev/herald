@@ -1,6 +1,6 @@
 import type { ActionFunctionArgs, LoaderFunctionArgs } from "@remix-run/node";
 import { redirect } from "@remix-run/node";
-import { useFetcher, useLoaderData, useNavigate } from "@remix-run/react";
+import { useFetcher, useLoaderData, useNavigate, useRevalidator } from "@remix-run/react";
 import {
   Avatar,
   Badge,
@@ -23,15 +23,17 @@ import { useEffect, useMemo, useRef, useState } from "react";
 
 import { authenticate } from "../shopify.server";
 import { Dot } from "../components/Dot";
+import { MessageTicks } from "../components/MessageTicks";
 import { useAppToast } from "../hooks/useAppToast";
 import {
   getConversationRecipient,
   getConversationThread,
   listConversations,
+  markConversationRead,
   recordOutbound,
   startConversation,
 } from "../lib/conversation.server";
-import { sendTemplateMessage, sendTextMessage } from "../lib/whatsapp.server";
+import { markMessageRead, sendTemplateMessage, sendTextMessage } from "../lib/whatsapp.server";
 
 // Fixed-height WhatsApp shell: list scrolls left, messages scroll middle,
 // header and composer pinned.
@@ -114,6 +116,16 @@ export const action = async ({ request }: ActionFunctionArgs) => {
     return { ok: result.ok, error: result.ok ? undefined : result.error };
   }
 
+  // Agent opened a thread → clear unread + send a read receipt (blue ticks).
+  if (intent === "mark_read") {
+    const conversationId = String(form.get("conversationId") ?? "");
+    if (conversationId) {
+      const lastInboundWamid = await markConversationRead(shop, conversationId);
+      if (lastInboundWamid) await markMessageRead(shop, lastInboundWamid);
+    }
+    return { ok: true };
+  }
+
   return { ok: false, error: "Unknown action." };
 };
 
@@ -129,6 +141,32 @@ export default function InboxRoute() {
 
   const replyFetcher = useFetcher<{ ok: boolean; error?: string }>();
   const replying = replyFetcher.state !== "idle";
+  const markReadFetcher = useFetcher();
+  const revalidator = useRevalidator();
+
+  // Live updates: re-pull conversations + thread every few seconds while the tab
+  // is visible, so status ticks flip (sent → delivered → read) and new inbound
+  // messages appear without a manual reload.
+  useEffect(() => {
+    const id = setInterval(() => {
+      if (document.visibilityState === "visible" && revalidator.state === "idle") {
+        revalidator.revalidate();
+      }
+    }, 5000);
+    return () => clearInterval(id);
+  }, [revalidator]);
+
+  // When the agent opens an unread thread, mark it read (clears unread + blue ticks).
+  const activeUnread = conversations.find((c) => c.id === active?.id)?.unread;
+  useEffect(() => {
+    if (active?.id && activeUnread) {
+      markReadFetcher.submit(
+        { intent: "mark_read", conversationId: active.id },
+        { method: "POST" },
+      );
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [active?.id, activeUnread]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -313,10 +351,8 @@ export default function InboxRoute() {
                                   {m.type === "template" ? (
                                     <Text as="span" tone="subdued" variant="bodySm">Template</Text>
                                   ) : null}
-                                  {m.status === "failed" ? (
-                                    <Badge tone="critical" size="small">Failed</Badge>
-                                  ) : null}
                                   <Text as="span" tone="subdued" variant="bodySm">{m.time}</Text>
+                                  {outgoing ? <MessageTicks status={m.status} /> : null}
                                 </InlineStack>
                               </BlockStack>
                             </Box>

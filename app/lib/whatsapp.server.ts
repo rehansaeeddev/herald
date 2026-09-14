@@ -81,6 +81,20 @@ export async function sendTextMessage(
   });
 }
 
+/**
+ * Sends a read receipt for an inbound message (turns the customer's ticks blue).
+ * Best-effort — a failure here never blocks marking the thread read locally.
+ */
+export async function markMessageRead(
+  shop: string,
+  waMessageId: string | null | undefined,
+): Promise<SendResult> {
+  if (!waMessageId) return { ok: false, error: "No message id." };
+  const secret = await getConnectionSecret(shop);
+  if (!secret) return { ok: false, error: "Not connected." };
+  return postMessage(secret, { status: "read", message_id: waMessageId });
+}
+
 /** Meta wants digits only, with country code and no leading + or spaces. */
 function normalizeRecipient(raw: string): string {
   return raw.replace(/[^\d]/g, "");

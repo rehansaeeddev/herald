@@ -261,6 +261,32 @@ export async function recordInbound(
   });
 }
 
+/**
+ * Marks a conversation read when the agent opens it: clears unread, flips its
+ * inbound messages to "read", and returns the latest inbound wamid so the caller
+ * can send a read receipt to the customer (blue ticks).
+ */
+export async function markConversationRead(
+  shop: string,
+  conversationId: string,
+): Promise<string | null> {
+  const convo = await db.conversation.findFirst({ where: { shop, id: conversationId } });
+  if (!convo) return null;
+  await db.conversation.update({
+    where: { id: conversationId },
+    data: { unread: false },
+  });
+  await db.message.updateMany({
+    where: { shop, conversationId, direction: "inbound", status: { not: "read" } },
+    data: { status: "read" },
+  });
+  const lastInbound = await db.message.findFirst({
+    where: { shop, conversationId, direction: "inbound" },
+    orderBy: { timestamp: "desc" },
+  });
+  return lastInbound?.waMessageId ?? null;
+}
+
 /** Updates a message's delivery status from a status webhook (by wamid). */
 export async function updateMessageStatus(
   shop: string,
