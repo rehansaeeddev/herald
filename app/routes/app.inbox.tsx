@@ -1,5 +1,4 @@
 import type { ActionFunctionArgs, LoaderFunctionArgs } from "@remix-run/node";
-import { redirect } from "@remix-run/node";
 import { useFetcher, useLoaderData, useNavigate, useRevalidator } from "@remix-run/react";
 import {
   Avatar,
@@ -93,8 +92,11 @@ export const action = async ({ request }: ActionFunctionArgs) => {
       waMessageId: result.ok ? result.messageId : null,
       status: result.ok ? "sent" : "failed",
     });
-    if (!result.ok) return { ok: false, error: result.error, conversationId };
-    return redirect(`/app/inbox?c=${conversationId}`);
+    return {
+      ok: result.ok,
+      conversationId,
+      error: result.ok ? undefined : result.error,
+    };
   }
 
   // Reply in an existing thread (free-form text — delivers inside the 24h window).
@@ -371,20 +373,29 @@ export default function InboxRoute() {
                           ? `${active.windowLabel} left in the customer-service window · free-form replies allowed.`
                           : "Outside the 24-hour window — free-form replies may not deliver until the customer messages again."}
                       </Text>
-                      <TextField
-                        label="Reply"
-                        labelHidden
-                        autoComplete="off"
-                        value={draft}
-                        onChange={setDraft}
-                        placeholder="Type a reply…"
-                        multiline={2}
-                        connectedRight={
-                          <Button variant="primary" icon={SendIcon} onClick={sendReply} loading={replying}>
-                            Send
-                          </Button>
-                        }
-                      />
+                      <div
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" && !e.shiftKey) {
+                            e.preventDefault();
+                            sendReply();
+                          }
+                        }}
+                      >
+                        <TextField
+                          label="Reply"
+                          labelHidden
+                          autoComplete="off"
+                          value={draft}
+                          onChange={setDraft}
+                          placeholder="Type a reply…  (Enter to send, Shift+Enter for a new line)"
+                          multiline={2}
+                          connectedRight={
+                            <Button variant="primary" icon={SendIcon} onClick={sendReply} loading={replying}>
+                              Send
+                            </Button>
+                          }
+                        />
+                      </div>
                     </BlockStack>
                   </Box>
                 </div>
@@ -488,8 +499,9 @@ type CustomerHit = {
 
 function NewConversationModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   const toast = useAppToast();
+  const navigate = useNavigate();
   const searchFetcher = useFetcher<{ customers: CustomerHit[]; error?: string }>();
-  const startFetcher = useFetcher<{ ok: boolean; error?: string }>();
+  const startFetcher = useFetcher<{ ok: boolean; error?: string; conversationId?: string }>();
   const [q, setQ] = useState("");
   const [manualName, setManualName] = useState("");
   const [manualPhone, setManualPhone] = useState("");
@@ -510,9 +522,17 @@ function NewConversationModal({ open, onClose }: { open: boolean; onClose: () =>
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [q, open]);
 
-  // A failed start (send error) surfaces here; success redirects the page.
+  // On success: close the modal, clear inputs, and open the new thread.
+  // On failure: surface the error and keep the modal open.
   useEffect(() => {
-    if (startFetcher.state === "idle" && startFetcher.data && !startFetcher.data.ok) {
+    if (startFetcher.state !== "idle" || !startFetcher.data) return;
+    if (startFetcher.data.ok && startFetcher.data.conversationId) {
+      setQ("");
+      setManualName("");
+      setManualPhone("");
+      onClose();
+      navigate(`/app/inbox?c=${startFetcher.data.conversationId}`);
+    } else if (!startFetcher.data.ok) {
       toast.error(startFetcher.data.error ?? "Couldn't start the conversation.");
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -610,19 +630,28 @@ function NewConversationModal({ open, onClose }: { open: boolean; onClose: () =>
               onChange={setManualName}
               placeholder="e.g. Ali Ahmed"
             />
-            <TextField
-              label="WhatsApp number"
-              type="tel"
-              autoComplete="off"
-              value={manualPhone}
-              onChange={setManualPhone}
-              placeholder="e.g. 923001234567 (country code, no +)"
-              connectedRight={
-                <Button variant="primary" onClick={startManual} loading={starting}>
-                  Start chat
-                </Button>
-              }
-            />
+            <div
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  startManual();
+                }
+              }}
+            >
+              <TextField
+                label="WhatsApp number"
+                type="tel"
+                autoComplete="off"
+                value={manualPhone}
+                onChange={setManualPhone}
+                placeholder="e.g. 923001234567 (country code, no +)"
+                connectedRight={
+                  <Button variant="primary" onClick={startManual} loading={starting}>
+                    Start chat
+                  </Button>
+                }
+              />
+            </div>
           </BlockStack>
         </BlockStack>
       </Modal.Section>
