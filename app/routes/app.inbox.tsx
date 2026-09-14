@@ -7,6 +7,7 @@ import {
   BlockStack,
   Box,
   Button,
+  Divider,
   EmptyState,
   Icon,
   InlineStack,
@@ -451,13 +452,16 @@ type CustomerHit = {
 
 function NewConversationModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   const toast = useAppToast();
-  const searchFetcher = useFetcher<{ customers: CustomerHit[] }>();
+  const searchFetcher = useFetcher<{ customers: CustomerHit[]; error?: string }>();
   const startFetcher = useFetcher<{ ok: boolean; error?: string }>();
   const [q, setQ] = useState("");
+  const [manualName, setManualName] = useState("");
+  const [manualPhone, setManualPhone] = useState("");
 
   const searching = searchFetcher.state !== "idle";
   const starting = startFetcher.state !== "idle";
   const results = searchFetcher.data?.customers ?? [];
+  const searchError = searchFetcher.data?.error;
 
   // Debounced-ish search: fire on each change (Shopify search is fast enough).
   useEffect(() => {
@@ -491,6 +495,17 @@ function NewConversationModal({ open, onClose }: { open: boolean; onClose: () =>
     );
   };
 
+  const startManual = () => {
+    if (manualPhone.replace(/[^\d]/g, "").length < 8) {
+      toast.error("Enter a valid phone number with country code.");
+      return;
+    }
+    startFetcher.submit(
+      { intent: "start", name: manualName.trim(), phone: manualPhone.trim() },
+      { method: "POST", action: "/app/inbox" },
+    );
+  };
+
   return (
     <Modal
       open={open}
@@ -517,7 +532,12 @@ function NewConversationModal({ open, onClose }: { open: boolean; onClose: () =>
           {searching ? (
             <InlineStack align="center"><Spinner size="small" /></InlineStack>
           ) : null}
-          {!searching && q.trim() && results.length === 0 ? (
+          {searchError ? (
+            <Text as="p" tone="subdued" variant="bodySm">
+              {searchError}
+            </Text>
+          ) : null}
+          {!searching && !searchError && q.trim() && results.length === 0 ? (
             <Text as="p" tone="subdued" variant="bodySm">
               No customers with a phone number match “{q}”.
             </Text>
@@ -538,6 +558,35 @@ function NewConversationModal({ open, onClose }: { open: boolean; onClose: () =>
                 </InlineStack>
               </Box>
             ))}
+          </BlockStack>
+
+          <Divider />
+
+          <BlockStack gap="200">
+            <Text as="h3" variant="headingSm">Or enter a number manually</Text>
+            <Text as="p" tone="subdued" variant="bodySm">
+              Only message people who have agreed to hear from you on WhatsApp.
+            </Text>
+            <TextField
+              label="Name (optional)"
+              autoComplete="off"
+              value={manualName}
+              onChange={setManualName}
+              placeholder="e.g. Ali Ahmed"
+            />
+            <TextField
+              label="WhatsApp number"
+              type="tel"
+              autoComplete="off"
+              value={manualPhone}
+              onChange={setManualPhone}
+              placeholder="e.g. 923001234567 (country code, no +)"
+              connectedRight={
+                <Button variant="primary" onClick={startManual} loading={starting}>
+                  Start chat
+                </Button>
+              }
+            />
           </BlockStack>
         </BlockStack>
       </Modal.Section>

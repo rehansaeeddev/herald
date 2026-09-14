@@ -10,24 +10,38 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   const q = (new URL(request.url).searchParams.get("q") ?? "").trim();
   if (!q) return { customers: [] };
 
-  const response = await admin.graphql(
-    `#graphql
-    query SearchCustomers($query: String!) {
-      customers(first: 15, query: $query) {
-        edges {
-          node {
-            id
-            firstName
-            lastName
-            email
-            phone
-            numberOfOrders
+  let response;
+  try {
+    response = await admin.graphql(
+      `#graphql
+      query SearchCustomers($query: String!) {
+        customers(first: 15, query: $query) {
+          edges {
+            node {
+              id
+              firstName
+              lastName
+              email
+              phone
+              numberOfOrders
+            }
           }
         }
-      }
-    }`,
-    { variables: { query: q } },
-  );
+      }`,
+      { variables: { query: q } },
+    );
+  } catch (err) {
+    // Most common cause: Protected Customer Data Access not yet granted for the
+    // app in the Partner Dashboard. Report it instead of 500-ing the modal.
+    const message = err instanceof Error ? err.message : "Customer search failed.";
+    const protectedData = /Customer object|protected/i.test(message);
+    return {
+      customers: [],
+      error: protectedData
+        ? "Customer search needs Protected Customer Data Access (Partner Dashboard → API access). Use manual entry below for now."
+        : message,
+    };
+  }
 
   const body = (await response.json()) as {
     data?: {
