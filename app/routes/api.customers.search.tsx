@@ -1,0 +1,64 @@
+import type { LoaderFunctionArgs } from "@remix-run/node";
+import { authenticate } from "../shopify.server";
+
+/**
+ * Searches Shopify customers for the Inbox "New conversation" picker. Returns
+ * only customers who have a phone number (you can't WhatsApp without one).
+ */
+export const loader = async ({ request }: LoaderFunctionArgs) => {
+  const { admin } = await authenticate.admin(request);
+  const q = (new URL(request.url).searchParams.get("q") ?? "").trim();
+  if (!q) return { customers: [] };
+
+  const response = await admin.graphql(
+    `#graphql
+    query SearchCustomers($query: String!) {
+      customers(first: 15, query: $query) {
+        edges {
+          node {
+            id
+            firstName
+            lastName
+            email
+            phone
+            numberOfOrders
+          }
+        }
+      }
+    }`,
+    { variables: { query: q } },
+  );
+
+  const body = (await response.json()) as {
+    data?: {
+      customers?: {
+        edges?: Array<{
+          node: {
+            id: string;
+            firstName?: string | null;
+            lastName?: string | null;
+            email?: string | null;
+            phone?: string | null;
+            numberOfOrders?: string | null;
+          };
+        }>;
+      };
+    };
+  };
+
+  const customers = (body.data?.customers?.edges ?? [])
+    .map((e) => e.node)
+    .filter((n) => Boolean(n.phone))
+    .map((n) => ({
+      id: n.id,
+      name:
+        [n.firstName, n.lastName].filter(Boolean).join(" ") ||
+        n.email ||
+        "Customer",
+      phone: n.phone as string,
+      email: n.email ?? null,
+      ordersCount: Number(n.numberOfOrders ?? 0),
+    }));
+
+  return { customers };
+};

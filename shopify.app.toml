@@ -2,7 +2,7 @@
 
 client_id = "5fe819b2ab5d72c8133e106bfb079c57"
 name = "Herald"
-application_url = "https://preferences-congratulations-restaurant-ascii.trycloudflare.com"
+application_url = "https://liquid-salad-idealness.ngrok-free.dev"
 embedded = true
 
 [build]
@@ -26,11 +26,12 @@ api_version = "2026-10"
 
 [access_scopes]
 # Learn more at https://shopify.dev/docs/apps/tools/cli/configuration#access_scopes
-scopes = ""
+# read_customers: powers the Inbox "New conversation" customer search.
+scopes = "read_customers"
 
 [auth]
 redirect_urls = [
-  "https://preferences-congratulations-restaurant-ascii.trycloudflare.com/api/auth",
-  "https://preferences-congratulations-restaurant-ascii.trycloudflare.com/auth/callback",
-  "https://preferences-congratulations-restaurant-ascii.trycloudflare.com/auth/shopify/callback"
+  "https://liquid-salad-idealness.ngrok-free.dev/api/auth",
+  "https://liquid-salad-idealness.ngrok-free.dev/auth/callback",
+  "https://liquid-salad-idealness.ngrok-free.dev/auth/shopify/callback"
 ]
