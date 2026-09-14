@@ -151,16 +151,18 @@ export default function InboxRoute() {
   const markReadFetcher = useFetcher();
   const revalidator = useRevalidator();
 
-  // Live updates: re-pull conversations + thread every few seconds so status
-  // ticks flip (sent → delivered → read) and new inbound messages appear without
-  // a manual reload. Set the interval up ONCE via a ref (the revalidator object
-  // changes identity each render); skip only when the page is truly hidden.
-  const revalidateRef = useRef(revalidator.revalidate);
-  revalidateRef.current = revalidator.revalidate;
+  // Live updates: re-pull conversations + thread periodically so status ticks
+  // flip and new inbound appears without a manual reload. Kept gentle (10s, only
+  // when the tab is visible AND the revalidator is idle) so it doesn't churn the
+  // embedded-app session token — aggressive polling caused "Authentication
+  // Error" banners. Set up once via a ref (revalidator changes identity/render).
+  const revalidatorRef = useRef(revalidator);
+  revalidatorRef.current = revalidator;
   useEffect(() => {
     const id = setInterval(() => {
-      if (!document.hidden) revalidateRef.current();
-    }, 4000);
+      const r = revalidatorRef.current;
+      if (!document.hidden && r.state === "idle") r.revalidate();
+    }, 10000);
     return () => clearInterval(id);
   }, []);
 
