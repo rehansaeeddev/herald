@@ -38,6 +38,42 @@ type EmbeddedSignupButtonProps = {
 const GRAPH_VERSION = "v23.0";
 
 /**
+ * Loads + initialises the Facebook JS SDK exactly once, even when several
+ * EmbeddedSignupButtons are on the page. Every caller awaits the same promise,
+ * so no instance can clobber another's fbAsyncInit callback (which is what left
+ * a second button stuck on "Loading…").
+ */
+let sdkPromise: Promise<void> | null = null;
+
+function loadFacebookSdk(appId: string): Promise<void> {
+  if (typeof window === "undefined") return Promise.resolve();
+  if (window.FB) return Promise.resolve();
+  if (sdkPromise) return sdkPromise;
+
+  sdkPromise = new Promise<void>((resolve) => {
+    window.fbAsyncInit = function () {
+      window.FB.init({
+        appId,
+        autoLogAppEvents: true,
+        xfbml: true,
+        version: GRAPH_VERSION,
+      });
+      resolve();
+    };
+    const id = "facebook-jssdk";
+    if (!document.getElementById(id)) {
+      const js = document.createElement("script");
+      js.id = id;
+      js.src = "https://connect.facebook.net/en_US/sdk.js";
+      js.async = true;
+      js.defer = true;
+      document.body.appendChild(js);
+    }
+  });
+  return sdkPromise;
+}
+
+/**
  * Launches Meta's WhatsApp Embedded Signup popup — the "one button" connect
  * flow. Loads the Facebook JS SDK, listens for the WA_EMBEDDED_SIGNUP
  * postMessage (which carries phone_number_id + waba_id), and calls FB.login
@@ -106,30 +142,16 @@ export function EmbeddedSignupButton({
     return () => window.removeEventListener("message", onMessage);
   }, [toast]);
 
-  // Load the Facebook JS SDK once.
+  // Wait for the shared SDK loader; every instance flips its own ready state.
   useEffect(() => {
     if (!appId || !configId) return;
-    if (window.FB) {
-      setSdkReady(true);
-      return;
-    }
-    window.fbAsyncInit = function () {
-      window.FB.init({
-        appId,
-        autoLogAppEvents: true,
-        xfbml: true,
-        version: GRAPH_VERSION,
-      });
-      setSdkReady(true);
+    let active = true;
+    loadFacebookSdk(appId).then(() => {
+      if (active) setSdkReady(true);
+    });
+    return () => {
+      active = false;
     };
-    const id = "facebook-jssdk";
-    if (document.getElementById(id)) return;
-    const js = document.createElement("script");
-    js.id = id;
-    js.src = "https://connect.facebook.net/en_US/sdk.js";
-    js.async = true;
-    js.defer = true;
-    document.body.appendChild(js);
   }, [appId, configId]);
 
   const launch = useCallback(() => {
