@@ -146,17 +146,18 @@ export default function InboxRoute() {
   const markReadFetcher = useFetcher();
   const revalidator = useRevalidator();
 
-  // Live updates: re-pull conversations + thread every few seconds while the tab
-  // is visible, so status ticks flip (sent → delivered → read) and new inbound
-  // messages appear without a manual reload.
+  // Live updates: re-pull conversations + thread every few seconds so status
+  // ticks flip (sent → delivered → read) and new inbound messages appear without
+  // a manual reload. Set the interval up ONCE via a ref (the revalidator object
+  // changes identity each render); skip only when the page is truly hidden.
+  const revalidateRef = useRef(revalidator.revalidate);
+  revalidateRef.current = revalidator.revalidate;
   useEffect(() => {
     const id = setInterval(() => {
-      if (document.visibilityState === "visible" && revalidator.state === "idle") {
-        revalidator.revalidate();
-      }
-    }, 5000);
+      if (!document.hidden) revalidateRef.current();
+    }, 4000);
     return () => clearInterval(id);
-  }, [revalidator]);
+  }, []);
 
   // When the agent opens an unread thread, mark it read (clears unread + blue ticks).
   const activeUnread = conversations.find((c) => c.id === active?.id)?.unread;
