@@ -62,6 +62,15 @@ export async function getSafeConnection(shop: string): Promise<SafeConnection | 
 export async function getConnectionSecret(
   shop: string,
 ): Promise<{ phoneNumberId: string | null; token: string | null } | null> {
+  // Dev override: send via a Herald-app test number so messages deliver without
+  // Trade Serve App Review. Set BOTH in .env (never commit them). Remove them to
+  // fall back to the real stored connection.
+  const devToken = process.env.WHATSAPP_DEV_TOKEN;
+  const devPhoneId = process.env.WHATSAPP_DEV_PHONE_NUMBER_ID;
+  if (devToken && devPhoneId) {
+    return { phoneNumberId: devPhoneId, token: devToken };
+  }
+
   const c = await db.whatsAppConnection.findUnique({ where: { shop } });
   if (!c) return null;
   return {
