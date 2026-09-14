@@ -1,5 +1,5 @@
 import type { LoaderFunctionArgs } from "@remix-run/node";
-import { useLoaderData } from "@remix-run/react";
+import { useLoaderData, useNavigate } from "@remix-run/react";
 import {
   Badge,
   BlockStack,
@@ -58,6 +58,7 @@ function statusBadge(status: TemplateStatus) {
 
 export default function TemplatesRoute() {
   const { templates } = useLoaderData<typeof loader>();
+  const navigate = useNavigate();
   const toast = useAppToast();
 
   const [selectedTab, setSelectedTab] = useState(0);
@@ -148,10 +149,16 @@ export default function TemplatesRoute() {
   };
 
   const rowMarkup = shown.map((t: Template, index) => (
-    <IndexTable.Row id={t.id} key={t.id} position={index} selected={selectedResources.includes(t.id)}>
+    <IndexTable.Row
+      id={t.id}
+      key={t.id}
+      position={index}
+      selected={selectedResources.includes(t.id)}
+      onClick={() => navigate(`/app/templates/${t.id}`)}
+    >
       <IndexTable.Cell>
         <div style={{ maxWidth: 640, paddingBlock: 2 }}>
-          <Link url={`/app/templates/${t.id}`} dataPrimaryLink>
+          <Link onClick={() => navigate(`/app/templates/${t.id}`)}>
             {t.name}
           </Link>
           <div style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
