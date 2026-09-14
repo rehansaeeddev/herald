@@ -275,23 +275,21 @@ export default function TemplatesRoute() {
             </BlockStack>
           </Card>
 
-          {/* Row 2, right — preview */}
+          {/* Row 2, right — preview (no card; the phone mockup stands on its own) */}
           {active ? (
-            <Card>
-              <BlockStack gap="300">
-                <SectionHeading
-                  title="Preview"
-                  subtitle="How the customer sees it in WhatsApp, with sample variables."
-                />
-                <WhatsAppPhonePreview
-                  businessName="Oveelab"
-                  body={renderBody(active)}
-                  buttons={active.buttons}
-                  footer={active.footer}
-                  time="now"
-                />
-              </BlockStack>
-            </Card>
+            <BlockStack gap="300">
+              <SectionHeading
+                title="Preview"
+                subtitle="How the customer sees it in WhatsApp, with sample variables."
+              />
+              <WhatsAppPhonePreview
+                businessName="Oveelab"
+                body={renderBody(active)}
+                buttons={active.buttons}
+                footer={active.footer}
+                time="now"
+              />
+            </BlockStack>
           ) : (
             <Card>
               <Text as="p" tone="subdued" variant="bodyMd">
