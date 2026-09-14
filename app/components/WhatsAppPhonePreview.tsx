@@ -48,6 +48,9 @@ export function WhatsAppPhonePreview({
       <div
         style={{
           width: 300,
+          height: 520,
+          display: "flex",
+          flexDirection: "column",
           borderRadius: 28,
           overflow: "hidden",
           border: "10px solid #111b21",
@@ -55,9 +58,10 @@ export function WhatsAppPhonePreview({
           background: "#000",
         }}
       >
-        {/* Header */}
+        {/* Header — pinned */}
         <div
           style={{
+            flex: "0 0 auto",
             background: WA_TEAL,
             color: "#fff",
             display: "flex",
@@ -92,8 +96,16 @@ export function WhatsAppPhonePreview({
           </div>
         </div>
 
-        {/* Chat area */}
-        <div style={{ ...wallpaper, padding: "16px 12px", minHeight: 340 }}>
+        {/* Chat area — scrolls; header + composer stay pinned */}
+        <div
+          style={{
+            ...wallpaper,
+            padding: "16px 12px",
+            flex: 1,
+            minHeight: 0,
+            overflowY: "auto",
+          }}
+        >
           {/* Incoming (business) message bubble */}
           <div
             style={{
@@ -152,9 +164,10 @@ export function WhatsAppPhonePreview({
           </div>
         </div>
 
-        {/* Composer strip (visual only) */}
+        {/* Composer strip (visual only) — pinned */}
         <div
           style={{
+            flex: "0 0 auto",
             background: "#f0f2f5",
             display: "flex",
             alignItems: "center",

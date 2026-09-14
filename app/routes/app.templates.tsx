@@ -108,6 +108,39 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
         body: "Your Oveelab code is {{1}}. It expires in 10 minutes.",
         variables: ["482913"],
       },
+      {
+        id: "order_receipt_detailed",
+        name: "order_receipt_detailed",
+        category: "utility",
+        language: "en",
+        status: "approved",
+        body:
+          "Hi {{1}}, thank you for shopping with Oveelab! 🎉\n\nHere's your full order summary:\n\n🧾 Order: {{2}}\n📅 Placed: {{3}}\n\nItems:\n• Classic Tee (Blue, M) × 1 — PKR 1,290\n• Canvas Tote Bag × 2 — PKR 1,600\n• Enamel Mug × 1 — PKR 1,000\n\nSubtotal: PKR 3,890\nShipping: PKR 250\nCOD fee: PKR 50\nTotal: PKR {{4}}\n\n🚚 Delivery: {{5}} (2–4 working days)\n📍 Address: {{6}}\n\nYou can track your order anytime with the button below. If anything looks wrong, just reply to this message and our team will help you out. Thanks again for supporting a small business! 💚",
+        variables: [
+          "Ali",
+          "#1042",
+          "Sep 14, 2026",
+          "4,190",
+          "Standard COD",
+          "House 12, Street 5, Gulberg, Lahore",
+        ],
+        footer: "Oveelab · Reply STOP to unsubscribe",
+        buttons: ["Track order", "Contact support"],
+        sends: 87,
+      },
+      {
+        id: "big_sale_announcement",
+        name: "big_sale_announcement",
+        category: "marketing",
+        language: "en",
+        status: "pending",
+        body:
+          "🔥 {{1}}, our biggest sale of the year is LIVE! 🔥\n\nFor the next 48 hours only, everything at Oveelab is up to 50% OFF — no minimum spend, no catch.\n\n✨ What's waiting for you:\n• New winter collection — just dropped\n• Best-selling tees restocked in all sizes\n• Free delivery on orders over PKR 3,000\n• An extra 10% off with code {{2}} at checkout\n\nWe've had customers empty their carts in minutes last time, and stock is limited on the popular items. Don't wait until your size sells out!\n\nTap below to start shopping now — and thank you for being part of the Oveelab family. 💚",
+        variables: ["Ali", "SAVE10"],
+        footer: "Oveelab · Reply STOP to opt out",
+        buttons: ["Shop the sale"],
+        sends: 0,
+      },
     ] as Template[],
   };
 };
