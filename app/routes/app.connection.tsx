@@ -17,6 +17,7 @@ import {
   Modal,
   Page,
   Text,
+  TextField,
   Tooltip,
 } from "@shopify/polaris";
 import { CheckCircleIcon, InfoIcon } from "@shopify/polaris-icons";
@@ -61,6 +62,32 @@ export default function ConnectionRoute() {
   const fetcher = useFetcher();
   const disconnectFetcher = useFetcher<typeof action>();
   const [confirmDisconnect, setConfirmDisconnect] = useState(false);
+
+  const sendFetcher = useFetcher<{ ok: boolean; error?: string; messageId?: string }>();
+  const [testTo, setTestTo] = useState("");
+  const sending = sendFetcher.state !== "idle";
+
+  useEffect(() => {
+    if (sendFetcher.state === "idle" && sendFetcher.data) {
+      if (sendFetcher.data.ok) {
+        toast.success(`Test message sent to ${testTo}.`);
+      } else {
+        toast.error(sendFetcher.data.error ?? "Send failed.");
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sendFetcher.state, sendFetcher.data]);
+
+  const sendTest = useCallback(() => {
+    if (!testTo.trim()) {
+      toast.error("Enter a recipient WhatsApp number first.");
+      return;
+    }
+    sendFetcher.submit(
+      { intent: "send_test", to: testTo.trim() },
+      { method: "POST", action: "/api/whatsapp/send" },
+    );
+  }, [sendFetcher, testTo, toast]);
 
   const disconnecting = disconnectFetcher.state !== "idle";
 
@@ -196,6 +223,33 @@ export default function ConnectionRoute() {
                       Disconnect
                     </Button>
                   </InlineStack>
+
+                  <Divider />
+
+                  <BlockStack gap="200">
+                    <Text as="h3" variant="headingSm">
+                      Send a test message
+                    </Text>
+                    <Text as="p" variant="bodySm" tone="subdued">
+                      Fires the pre-approved <code>hello_world</code> template to confirm
+                      sending works end to end. On a test number, the recipient must be one
+                      of the numbers you verified in Meta.
+                    </Text>
+                    <TextField
+                      label="Recipient WhatsApp number"
+                      labelHidden
+                      autoComplete="off"
+                      type="tel"
+                      value={testTo}
+                      onChange={setTestTo}
+                      placeholder="e.g. 923001234567 (country code, no +)"
+                      connectedRight={
+                        <Button variant="primary" onClick={sendTest} loading={sending}>
+                          Send test
+                        </Button>
+                      }
+                    />
+                  </BlockStack>
                 </BlockStack>
               ) : (
                 <BlockStack gap="300">

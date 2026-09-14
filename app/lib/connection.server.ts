@@ -1,5 +1,5 @@
 import db from "../db.server";
-import { encryptSecret } from "./crypto.server";
+import { decryptSecret, encryptSecret } from "./crypto.server";
 
 /**
  * Data-access helpers for a shop's WhatsApp connection. The encrypted token
@@ -51,6 +51,22 @@ export async function getSafeConnection(shop: string): Promise<SafeConnection | 
     signatureVerification: c.signatureVerification,
     hasToken: Boolean(c.accessTokenEncrypted),
     tokenExpiresAt: c.tokenExpiresAt,
+  };
+}
+
+/**
+ * Server-only: returns the DECRYPTED token + phoneNumberId for making Cloud API
+ * calls. Never expose this to a loader/JSON response — use getSafeConnection for
+ * anything that reaches the browser.
+ */
+export async function getConnectionSecret(
+  shop: string,
+): Promise<{ phoneNumberId: string | null; token: string | null } | null> {
+  const c = await db.whatsAppConnection.findUnique({ where: { shop } });
+  if (!c) return null;
+  return {
+    phoneNumberId: c.phoneNumberId,
+    token: c.accessTokenEncrypted ? decryptSecret(c.accessTokenEncrypted) : null,
   };
 }
 
