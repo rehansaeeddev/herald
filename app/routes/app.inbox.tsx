@@ -1,5 +1,5 @@
 import type { ActionFunctionArgs, LoaderFunctionArgs } from "@remix-run/node";
-import { useFetcher, useLoaderData, useNavigate, useRevalidator } from "@remix-run/react";
+import { useFetcher, useLoaderData, useNavigate } from "@remix-run/react";
 import {
   Avatar,
   Badge,
@@ -149,22 +149,13 @@ export default function InboxRoute() {
   const replyFetcher = useFetcher<{ ok: boolean; error?: string }>();
   const replying = replyFetcher.state !== "idle";
   const markReadFetcher = useFetcher();
-  const revalidator = useRevalidator();
 
-  // Live updates: re-pull conversations + thread periodically so status ticks
-  // flip and new inbound appears without a manual reload. Kept gentle (10s, only
-  // when the tab is visible AND the revalidator is idle) so it doesn't churn the
-  // embedded-app session token — aggressive polling caused "Authentication
-  // Error" banners. Set up once via a ref (revalidator changes identity/render).
-  const revalidatorRef = useRef(revalidator);
-  revalidatorRef.current = revalidator;
-  useEffect(() => {
-    const id = setInterval(() => {
-      const r = revalidatorRef.current;
-      if (!document.hidden && r.state === "idle") r.revalidate();
-    }, 10000);
-    return () => clearInterval(id);
-  }, []);
+  // NOTE: background polling was removed — in the embedded app it fired a storm
+  // of session-token requests that churned App Bridge auth and caused
+  // "Authentication Error" banners + failed sends. The inbox still refreshes on
+  // navigation and after each action (fetcher submits auto-revalidate). Reload
+  // to see brand-new inbound. A smarter live-update (dedicated endpoint) can be
+  // added later without re-authenticating the whole route on a timer.
 
   // When the agent opens an unread thread, mark it read (clears unread + blue ticks).
   const activeUnread = conversations.find((c) => c.id === active?.id)?.unread;
