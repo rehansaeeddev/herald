@@ -20,8 +20,19 @@ type EmbeddedSignupButtonProps = {
     code?: string;
     phoneNumberId?: string;
     wabaId?: string;
+    coexistence?: boolean;
   }) => void;
   disabled?: boolean;
+  /**
+   * Set to "whatsapp_business_app_onboarding" to launch the coexistence flow —
+   * the merchant connects a number that's already on the WhatsApp Business app
+   * (the app keeps working). Omit for the standard Cloud API onboarding.
+   */
+  featureType?: "whatsapp_business_app_onboarding";
+  /** Overrides the button label (e.g. for the coexistence variant). */
+  label?: string;
+  /** Polaris button variant; defaults to "primary". */
+  variant?: "primary" | "secondary" | "tertiary" | "plain";
 };
 
 const GRAPH_VERSION = "v23.0";
@@ -42,10 +53,17 @@ export function EmbeddedSignupButton({
   configId,
   onResult,
   disabled,
+  featureType,
+  label,
+  variant = "primary",
 }: EmbeddedSignupButtonProps) {
   const toast = useAppToast();
   const [sdkReady, setSdkReady] = useState(false);
-  const sessionData = useRef<{ phoneNumberId?: string; wabaId?: string }>({});
+  const sessionData = useRef<{
+    phoneNumberId?: string;
+    wabaId?: string;
+    coexistence?: boolean;
+  }>({});
 
   // Capture phone_number_id + waba_id from the Embedded Signup postMessage.
   useEffect(() => {
@@ -59,13 +77,25 @@ export function EmbeddedSignupButton({
       try {
         const data = typeof event.data === "string" ? JSON.parse(event.data) : event.data;
         if (data?.type === "WA_EMBEDDED_SIGNUP") {
-          if (data.event === "FINISH") {
+          const ev = data.event as string | undefined;
+          // FINISH: standard Cloud API onboarding (new/selected number).
+          // FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING: coexistence — the number is
+          //   already on the Business app, so only a waba_id comes back.
+          // FINISH_ONLY_WABA: WABA created without a phone number yet.
+          if (
+            ev === "FINISH" ||
+            ev === "FINISH_ONLY_WABA" ||
+            ev === "FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING"
+          ) {
             sessionData.current = {
               phoneNumberId: data.data?.phone_number_id,
               wabaId: data.data?.waba_id,
+              coexistence: ev === "FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING",
             };
-          } else if (data.event === "CANCEL") {
+          } else if (ev === "CANCEL") {
             toast.error("Connection cancelled.");
+          } else if (ev === "ERROR") {
+            toast.error(data.data?.error_message || "Meta reported an error during signup.");
           }
         }
       } catch {
@@ -118,6 +148,7 @@ export function EmbeddedSignupButton({
             code,
             phoneNumberId: sessionData.current.phoneNumberId,
             wabaId: sessionData.current.wabaId,
+            coexistence: sessionData.current.coexistence,
           });
           return;
         }
@@ -135,23 +166,34 @@ export function EmbeddedSignupButton({
         config_id: configId,
         response_type: "code",
         override_default_response_type: true,
-        extras: { setup: {}, featureType: "", sessionInfoVersion: "3" },
+        // featureType "whatsapp_business_app_onboarding" switches the popup into
+        // the coexistence flow (connect a number already on the Business app).
+        extras: {
+          setup: {},
+          featureType: featureType ?? "",
+          sessionInfoVersion: "3",
+        },
       },
     );
-  }, [configId, onResult, toast]);
+  }, [configId, featureType, onResult, toast]);
 
   const notConfigured = !appId || !configId;
 
+  const defaultLabel =
+    featureType === "whatsapp_business_app_onboarding"
+      ? "Connect a WhatsApp Business app number"
+      : "Connect WhatsApp Business Account";
+
   return (
     <Button
-      variant="primary"
+      variant={variant}
       onClick={launch}
       disabled={disabled || notConfigured || !sdkReady}
     >
       {notConfigured
         ? "Connect WhatsApp (setup pending)"
         : sdkReady
-          ? "Connect WhatsApp Business Account"
+          ? label ?? defaultLabel
           : "Loading…"}
     </Button>
   );

@@ -1,11 +1,12 @@
 import type { LoaderFunctionArgs } from "@remix-run/node";
 import { useFetcher, useLoaderData } from "@remix-run/react";
 import {
-  Badge,
   Banner,
   BlockStack,
+  Box,
   Button,
   Card,
+  Divider,
   Icon,
   InlineStack,
   Layout,
@@ -13,8 +14,9 @@ import {
   List,
   Page,
   Text,
+  Tooltip,
 } from "@shopify/polaris";
-import { CheckCircleIcon } from "@shopify/polaris-icons";
+import { CheckCircleIcon, InfoIcon } from "@shopify/polaris-icons";
 import { useCallback } from "react";
 
 import { authenticate } from "../shopify.server";
@@ -46,7 +48,12 @@ export default function ConnectionRoute() {
   const fetcher = useFetcher();
 
   const handleSignupResult = useCallback(
-    (result: { code?: string; phoneNumberId?: string; wabaId?: string }) => {
+    (result: {
+      code?: string;
+      phoneNumberId?: string;
+      wabaId?: string;
+      coexistence?: boolean;
+    }) => {
       toast.success("Connecting… finishing setup with Meta.");
       // Hand the code + ids to the backend to exchange for a permanent token.
       fetcher.submit(
@@ -55,6 +62,7 @@ export default function ConnectionRoute() {
           code: result.code ?? "",
           phoneNumberId: result.phoneNumberId ?? "",
           wabaId: result.wabaId ?? "",
+          coexistence: result.coexistence ? "1" : "",
         },
         { method: "POST", action: "/api/whatsapp/exchange" },
       );
@@ -73,42 +81,136 @@ export default function ConnectionRoute() {
           <Card>
             <BlockStack gap="400">
               <InlineStack align="space-between" blockAlign="center">
-                <SectionHeading title="WhatsApp Business Account" />
+                <InlineStack gap="150" blockAlign="center">
+                  <SectionHeading title="WhatsApp Business Account" />
+                  <Tooltip
+                    width="wide"
+                    preferredPosition="below"
+                    content={
+                      <BlockStack gap="150">
+                        <Text as="p" variant="bodySm" fontWeight="semibold">
+                          What happens when you connect
+                        </Text>
+                        <List>
+                          <List.Item>Meta opens a secure popup — you stay signed in to Facebook.</List.Item>
+                          <List.Item>Pick your business and WhatsApp number (or create one).</List.Item>
+                          <List.Item>Herald receives the credentials and sets up the webhook automatically.</List.Item>
+                          <List.Item>You're ready to send order confirmations, shipping updates, and replies.</List.Item>
+                        </List>
+                        <Text as="p" variant="bodySm" tone="subdued">
+                          It's the same one-click flow the big WhatsApp apps use.
+                        </Text>
+                      </BlockStack>
+                    }
+                  >
+                    <span style={{ display: "inline-flex", cursor: "help" }}>
+                      <Icon source={InfoIcon} tone="subdued" />
+                    </span>
+                  </Tooltip>
+                </InlineStack>
                 <ConnectionStatus status={connection.connected ? "connected" : "disconnected"} />
               </InlineStack>
 
               {connection.connected ? (
-                <InlineStack gap="150" blockAlign="center">
-                  <Icon source={CheckCircleIcon} tone="base" />
-                  <Text as="p" variant="bodyMd">
-                    Connected as {connection.phone}. You're ready to send messages.
-                  </Text>
-                </InlineStack>
-              ) : (
-                <Text as="p" variant="bodyMd">
-                  One click connects your WhatsApp Business Account. Meta's popup walks
-                  you through picking (or creating) your number — Herald receives the
-                  credentials automatically. No developer console, no tokens to copy.
-                </Text>
-              )}
+                <BlockStack gap="400">
+                  <Box background="bg-surface-success" borderRadius="200" padding="300">
+                    <InlineStack gap="200" blockAlign="center" wrap={false} align="start">
+                      <span style={{ display: "inline-flex", flex: "0 0 auto" }}>
+                        <Icon source={CheckCircleIcon} tone="success" />
+                      </span>
+                      <Text as="span" variant="bodyMd" fontWeight="medium">
+                        You're connected and ready to send messages.
+                      </Text>
+                    </InlineStack>
+                  </Box>
 
-              <InlineStack gap="300" blockAlign="center">
-                <EmbeddedSignupButton
-                  appId={metaAppId}
-                  configId={metaConfigId}
-                  onResult={handleSignupResult}
-                  disabled={connection.connected}
-                />
-                {connection.connected ? (
-                  <Button
-                    tone="critical"
-                    variant="tertiary"
-                    onClick={() => toast.error("Disconnect stub — wired in Phase 2.")}
+                  <Box
+                    borderColor="border"
+                    borderWidth="025"
+                    borderRadius="200"
+                    padding="400"
                   >
-                    Disconnect
-                  </Button>
-                ) : null}
-              </InlineStack>
+                    <BlockStack gap="300">
+                      <InlineStack align="space-between" blockAlign="center" gap="400">
+                        <Text as="span" tone="subdued" variant="bodySm">
+                          Phone number ID
+                        </Text>
+                        <Text as="span" variant="bodyMd" fontWeight="medium">
+                          {connection.phone}
+                        </Text>
+                      </InlineStack>
+                      {connection.wabaId ? (
+                        <>
+                          <Divider />
+                          <InlineStack align="space-between" blockAlign="center" gap="400">
+                            <Text as="span" tone="subdued" variant="bodySm">
+                              WhatsApp Business Account ID
+                            </Text>
+                            <Text as="span" variant="bodyMd" fontWeight="medium">
+                              {connection.wabaId}
+                            </Text>
+                          </InlineStack>
+                        </>
+                      ) : null}
+                    </BlockStack>
+                  </Box>
+
+                  <InlineStack gap="200">
+                    <Button variant="primary" url="/app/inbox">
+                      Open inbox
+                    </Button>
+                    <Button
+                      variant="tertiary"
+                      tone="critical"
+                      onClick={() => toast.error("Disconnect stub — wired in Phase 2.")}
+                    >
+                      Disconnect
+                    </Button>
+                  </InlineStack>
+                </BlockStack>
+              ) : (
+                <BlockStack gap="400">
+                  <Text as="p" variant="bodyMd">
+                    One click connects your WhatsApp Business Account. Meta's popup walks
+                    you through picking (or creating) your number — Herald receives the
+                    credentials automatically. No developer console, no tokens to copy.
+                  </Text>
+                  <InlineStack>
+                    <EmbeddedSignupButton
+                      appId={metaAppId}
+                      configId={metaConfigId}
+                      onResult={handleSignupResult}
+                    />
+                  </InlineStack>
+
+                  <Divider />
+
+                  <BlockStack gap="200">
+                    <Text as="h3" variant="headingSm">
+                      Already using the WhatsApp Business app?
+                    </Text>
+                    <Text as="p" variant="bodyMd" tone="subdued">
+                      Connect the number you already use in the WhatsApp Business app —
+                      it keeps working in the app while Herald sends and receives through
+                      the API (coexistence). No new SIM, and your chats stay put.
+                    </Text>
+                    <InlineStack>
+                      <EmbeddedSignupButton
+                        appId={metaAppId}
+                        configId={metaConfigId}
+                        onResult={handleSignupResult}
+                        featureType="whatsapp_business_app_onboarding"
+                        variant="secondary"
+                      />
+                    </InlineStack>
+                    <Text as="p" variant="bodySm" tone="subdued">
+                      Requires the WhatsApp Business app v2.24.17 or later. Linked
+                      companion devices are signed out during setup, and you have 24
+                      hours to sync chat history.
+                    </Text>
+                  </BlockStack>
+                </BlockStack>
+              )}
 
               {!metaConfigId ? (
                 <Banner tone="info" title="Almost ready to connect">
@@ -127,23 +229,6 @@ export default function ConnectionRoute() {
                   </BlockStack>
                 </Banner>
               ) : null}
-            </BlockStack>
-          </Card>
-        </Layout.Section>
-
-        <Layout.Section variant="oneThird">
-          <Card>
-            <BlockStack gap="300">
-              <SectionHeading title="What happens when you connect" />
-              <List>
-                <List.Item>Meta opens a secure popup — you stay signed in to Facebook.</List.Item>
-                <List.Item>Pick your business and WhatsApp number (or create one).</List.Item>
-                <List.Item>Herald receives the credentials and sets up the webhook automatically.</List.Item>
-                <List.Item>You're ready to send order confirmations, shipping updates, and replies.</List.Item>
-              </List>
-              <Text as="p" tone="subdued" variant="bodySm">
-                It's the same one-click flow the big WhatsApp apps use.
-              </Text>
             </BlockStack>
           </Card>
         </Layout.Section>

@@ -89,6 +89,8 @@ type EmbeddedInput = {
   wabaId?: string;
   accessToken: string;
   tokenExpiresAt?: Date;
+  /** "coexistence" for Business-app onboarding; defaults to "embedded_signup". */
+  connectedVia?: "embedded_signup" | "coexistence";
 };
 
 /** Saves the result of a completed Embedded Signup exchange. */
@@ -96,7 +98,7 @@ export async function saveEmbeddedConnection(shop: string, input: EmbeddedInput)
   const existing = await db.whatsAppConnection.findUnique({ where: { shop } });
   const data = {
     status: "connected",
-    connectedVia: "embedded_signup",
+    connectedVia: input.connectedVia ?? "embedded_signup",
     phoneNumberId: input.phoneNumberId ?? existing?.phoneNumberId ?? null,
     wabaId: input.wabaId ?? existing?.wabaId ?? null,
     accessTokenEncrypted: encryptSecret(input.accessToken),
