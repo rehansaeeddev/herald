@@ -286,9 +286,13 @@ export default function TemplatesRoute() {
               </Text>
             </Card>
           )}
+        </InlineGrid>
 
-          {/* Row 2, left — templates list (Polaris ResourceList; scrolls) */}
-          <Card padding="0">
+        {/* Templates list (grows to fill) + phone preview (fixed width) */}
+        <div style={{ display: "flex", gap: 20, alignItems: "flex-start", flexWrap: "wrap" }}>
+          <div style={{ flex: "1 1 360px", minWidth: 0 }}>
+            {/* templates list (Polaris ResourceList; scrolls) */}
+            <Card padding="0">
             <Box padding="300" borderBlockEndWidth="025" borderColor="border">
               <SectionHeading title={`Templates · ${filtered.length}`} />
             </Box>
@@ -310,14 +314,16 @@ export default function TemplatesRoute() {
                       accessibilityLabel={`View ${t.name}`}
                     >
                       <InlineStack align="space-between" blockAlign="center" gap="300" wrap={false}>
-                        <BlockStack gap="050" inlineAlign="start">
-                          <Text as="span" variant="bodyMd" fontWeight="semibold">
-                            {t.name}
-                          </Text>
-                          <Text as="span" tone="subdued" variant="bodySm" truncate>
-                            {t.body}
-                          </Text>
-                        </BlockStack>
+                        <div style={{ minWidth: 0, flex: 1 }}>
+                          <BlockStack gap="050" inlineAlign="start">
+                            <Text as="span" variant="bodyMd" fontWeight="semibold">
+                              {t.name}
+                            </Text>
+                            <Text as="span" tone="subdued" variant="bodySm" truncate>
+                              {t.body}
+                            </Text>
+                          </BlockStack>
+                        </div>
                         <InlineStack gap="150" wrap={false} blockAlign="center">
                           <Badge>{t.category}</Badge>
                           <Badge>{t.language.toUpperCase()}</Badge>
@@ -328,32 +334,35 @@ export default function TemplatesRoute() {
                   )}
                 />
               )}
-            </div>
-          </Card>
-
-          {/* Row 2, right — preview (no card; the phone mockup stands on its own) */}
-          {active ? (
-            <BlockStack gap="300">
-              <SectionHeading
-                title="Preview"
-                subtitle="How the customer sees it in WhatsApp, with sample variables."
-              />
-              <WhatsAppPhonePreview
-                businessName="Oveelab"
-                body={renderBody(active)}
-                buttons={active.buttons}
-                footer={active.footer}
-                time="now"
-              />
-            </BlockStack>
-          ) : (
-            <Card>
-              <Text as="p" tone="subdued" variant="bodyMd">
-                No preview — select a template.
-              </Text>
+              </div>
             </Card>
-          )}
-        </InlineGrid>
+          </div>
+
+          {/* Phone preview — fixed width, stands on its own */}
+          <div style={{ flex: "0 0 300px" }}>
+            {active ? (
+              <BlockStack gap="300">
+                <SectionHeading
+                  title="Preview"
+                  subtitle="How the customer sees it in WhatsApp."
+                />
+                <WhatsAppPhonePreview
+                  businessName="Oveelab"
+                  body={renderBody(active)}
+                  buttons={active.buttons}
+                  footer={active.footer}
+                  time="now"
+                />
+              </BlockStack>
+            ) : (
+              <Card>
+                <Text as="p" tone="subdued" variant="bodyMd">
+                  No preview — select a template.
+                </Text>
+              </Card>
+            )}
+          </div>
+        </div>
 
         {showNew ? (
           <Card>
