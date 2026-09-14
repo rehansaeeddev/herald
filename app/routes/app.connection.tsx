@@ -1,6 +1,7 @@
 import type { ActionFunctionArgs, LoaderFunctionArgs } from "@remix-run/node";
 import { useFetcher, useLoaderData } from "@remix-run/react";
 import {
+  Badge,
   Banner,
   BlockStack,
   Box,
@@ -8,6 +9,7 @@ import {
   Card,
   Divider,
   Icon,
+  InlineGrid,
   InlineStack,
   Layout,
   Link,
@@ -196,46 +198,70 @@ export default function ConnectionRoute() {
                   </InlineStack>
                 </BlockStack>
               ) : (
-                <BlockStack gap="400">
-                  <Text as="p" variant="bodyMd">
-                    One click connects your WhatsApp Business Account. Meta's popup walks
-                    you through picking (or creating) your number — Herald receives the
-                    credentials automatically. No developer console, no tokens to copy.
+                <BlockStack gap="300">
+                  <Text as="p" variant="bodyMd" tone="subdued">
+                    Choose how to connect. Both use Meta's secure popup — no developer
+                    console and no tokens to copy.
                   </Text>
-                  <InlineStack>
-                    <EmbeddedSignupButton
-                      appId={metaAppId}
-                      configId={metaConfigId}
-                      onResult={handleSignupResult}
-                    />
-                  </InlineStack>
 
-                  <Divider />
+                  <InlineGrid columns={{ xs: 1, md: 2 }} gap="400">
+                    {/* Option 1 — new / existing Cloud API number */}
+                    <Box
+                      borderColor="border"
+                      borderWidth="025"
+                      borderRadius="200"
+                      padding="400"
+                    >
+                      <BlockStack gap="300" inlineAlign="start">
+                        <Badge>Most common</Badge>
+                        <Text as="h3" variant="headingSm">
+                          Connect a new number
+                        </Text>
+                        <Text as="p" variant="bodyMd" tone="subdued">
+                          Meta walks you through picking or creating a WhatsApp number.
+                          Best if you don't already use WhatsApp for this business.
+                        </Text>
+                        <EmbeddedSignupButton
+                          appId={metaAppId}
+                          configId={metaConfigId}
+                          onResult={handleSignupResult}
+                          label="Connect a new number"
+                        />
+                      </BlockStack>
+                    </Box>
 
-                  <BlockStack gap="200">
-                    <Text as="h3" variant="headingSm">
-                      Already using the WhatsApp Business app?
-                    </Text>
-                    <Text as="p" variant="bodyMd" tone="subdued">
-                      Connect the number you already use in the WhatsApp Business app —
-                      it keeps working in the app while Herald sends and receives through
-                      the API (coexistence). No new SIM, and your chats stay put.
-                    </Text>
-                    <InlineStack>
-                      <EmbeddedSignupButton
-                        appId={metaAppId}
-                        configId={metaConfigId}
-                        onResult={handleSignupResult}
-                        featureType="whatsapp_business_app_onboarding"
-                        variant="secondary"
-                      />
-                    </InlineStack>
-                    <Text as="p" variant="bodySm" tone="subdued">
-                      Requires the WhatsApp Business app v2.24.17 or later. Linked
-                      companion devices are signed out during setup, and you have 24
-                      hours to sync chat history.
-                    </Text>
-                  </BlockStack>
+                    {/* Option 2 — coexistence with the WhatsApp Business app */}
+                    <Box
+                      borderColor="border"
+                      borderWidth="025"
+                      borderRadius="200"
+                      padding="400"
+                    >
+                      <BlockStack gap="300" inlineAlign="start">
+                        <Badge>Keep your app</Badge>
+                        <Text as="h3" variant="headingSm">
+                          Use your Business app number
+                        </Text>
+                        <Text as="p" variant="bodyMd" tone="subdued">
+                          Connect the number you already use in the WhatsApp Business app
+                          — it keeps working there while Herald sends and receives through
+                          the API (coexistence). No new SIM, chats stay put.
+                        </Text>
+                        <EmbeddedSignupButton
+                          appId={metaAppId}
+                          configId={metaConfigId}
+                          onResult={handleSignupResult}
+                          featureType="whatsapp_business_app_onboarding"
+                          variant="secondary"
+                          label="Connect Business app number"
+                        />
+                        <Text as="p" variant="bodySm" tone="subdued">
+                          Requires the Business app v2.24.17+. Companion devices sign out
+                          during setup; 24 hours to sync chat history.
+                        </Text>
+                      </BlockStack>
+                    </Box>
+                  </InlineGrid>
                 </BlockStack>
               )}
 
