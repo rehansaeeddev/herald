@@ -7,6 +7,7 @@ import {
   Button,
   Card,
   ChoiceList,
+  Icon,
   InlineStack,
   Layout,
   Link,
@@ -16,6 +17,7 @@ import {
   Text,
   TextField,
 } from "@shopify/polaris";
+import { CheckCircleIcon } from "@shopify/polaris-icons";
 import { useCallback, useMemo, useState } from "react";
 
 import { authenticate } from "../shopify.server";
@@ -125,7 +127,10 @@ export default function WizardRoute() {
             <ProgressBar progress={progress} size="small" tone="primary" />
             <InlineStack gap="200" wrap>
               {STEPS.map((s) => (
-                <Badge key={s.key} tone={s.key < step ? "success" : s.key === step ? "info" : undefined}>
+                <Badge
+                  key={s.key}
+                  progress={s.key < step ? "complete" : s.key === step ? "partiallyComplete" : "incomplete"}
+                >
                   {`${s.key + 1}. ${s.label}`}
                 </Badge>
               ))}
@@ -222,9 +227,12 @@ function ConnectStep({
         />
 
         {connected ? (
-          <Banner tone="success">
-            <p>Connected{phone ? ` as ${phone}` : ""}. You're ready for the next step.</p>
-          </Banner>
+          <InlineStack gap="150" blockAlign="center">
+            <Icon source={CheckCircleIcon} tone="base" />
+            <Text as="p" variant="bodyMd">
+              Connected{phone ? ` as ${phone}` : ""}. You're ready for the next step.
+            </Text>
+          </InlineStack>
         ) : (
           <>
             <List>
@@ -352,9 +360,12 @@ function TestStep({
           ]}
         />
         {sent ? (
-          <Banner tone="success">
-            <p>Delivered. Reply to that message on your phone to test inbound webhooks too.</p>
-          </Banner>
+          <InlineStack gap="150" blockAlign="center">
+            <Icon source={CheckCircleIcon} tone="base" />
+            <Text as="p" variant="bodyMd">
+              Delivered. Reply to that message on your phone to test inbound webhooks too.
+            </Text>
+          </InlineStack>
         ) : null}
       </BlockStack>
     </Card>

@@ -323,7 +323,7 @@ export default function InboxRoute() {
                               </Text>
                               <InlineStack gap="150">
                                 {m.from === "bot" ? (
-                                  <Badge tone="info">Bot</Badge>
+                                  <Badge>Bot</Badge>
                                 ) : null}
                                 {m.template ? (
                                   <Text as="span" tone="subdued" variant="bodySm">

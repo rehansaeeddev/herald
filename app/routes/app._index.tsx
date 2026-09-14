@@ -2,17 +2,18 @@ import type { LoaderFunctionArgs } from "@remix-run/node";
 import { useLoaderData } from "@remix-run/react";
 import {
   Badge,
-  Banner,
   BlockStack,
   Button,
   Card,
   DataTable,
+  Icon,
   InlineGrid,
   InlineStack,
   Layout,
   Page,
   Text,
 } from "@shopify/polaris";
+import { CheckCircleIcon } from "@shopify/polaris-icons";
 
 import { authenticate } from "../shopify.server";
 import { StatTile } from "../components/StatTile";
@@ -90,16 +91,23 @@ export default function DashboardRoute() {
       <BlockStack gap="500">
         <Layout>
           <Layout.Section>
-            <Banner
-              title={`WhatsApp connected · ${data.phoneNumber}`}
-              tone="success"
-              action={{ content: "Open settings", url: "/app/settings" }}
-            >
-              <p>
-                Order confirmations and shipping updates are live. Reply-rate
-                below is a 7-day rolling average.
-              </p>
-            </Banner>
+            <Card>
+              <InlineStack align="space-between" blockAlign="center" gap="300" wrap={false}>
+                <InlineStack gap="200" blockAlign="center">
+                  <Icon source={CheckCircleIcon} tone="base" />
+                  <BlockStack gap="050">
+                    <Text as="h3" variant="headingSm">
+                      {`WhatsApp connected · ${data.phoneNumber}`}
+                    </Text>
+                    <Text as="p" variant="bodySm" tone="subdued">
+                      Order confirmations and shipping updates are live. Reply-rate
+                      below is a 7-day rolling average.
+                    </Text>
+                  </BlockStack>
+                </InlineStack>
+                <Button url="/app/settings">Open settings</Button>
+              </InlineStack>
+            </Card>
           </Layout.Section>
 
           <Layout.Section>
@@ -150,25 +158,21 @@ export default function DashboardRoute() {
                 label="Messages sent"
                 value={data.stats.messagesSent}
                 hint="▲ 18% vs previous 7d"
-                tone="success"
               />
               <StatTile
                 label="Delivery rate"
                 value={data.stats.deliveryRate}
                 hint="▲ 0.6 pp"
-                tone="success"
               />
               <StatTile
                 label="Reply rate"
                 value={data.stats.replyRate}
                 hint="▼ 2.1 pp"
-                tone="critical"
               />
               <StatTile
                 label="Revenue influenced"
                 value={data.stats.revenueInfluenced}
                 hint="▲ 24% vs previous 7d"
-                tone="success"
                 href="/app/analytics"
               />
             </InlineGrid>

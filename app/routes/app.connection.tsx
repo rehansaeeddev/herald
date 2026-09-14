@@ -6,6 +6,7 @@ import {
   BlockStack,
   Button,
   Card,
+  Icon,
   InlineStack,
   Layout,
   Link,
@@ -13,6 +14,7 @@ import {
   Page,
   Text,
 } from "@shopify/polaris";
+import { CheckCircleIcon } from "@shopify/polaris-icons";
 import { useCallback } from "react";
 
 import { authenticate } from "../shopify.server";
@@ -76,9 +78,12 @@ export default function ConnectionRoute() {
               </InlineStack>
 
               {connection.connected ? (
-                <Banner tone="success">
-                  <p>Connected as {connection.phone}. You're ready to send messages.</p>
-                </Banner>
+                <InlineStack gap="150" blockAlign="center">
+                  <Icon source={CheckCircleIcon} tone="base" />
+                  <Text as="p" variant="bodyMd">
+                    Connected as {connection.phone}. You're ready to send messages.
+                  </Text>
+                </InlineStack>
               ) : (
                 <Text as="p" variant="bodyMd">
                   One click connects your WhatsApp Business Account. Meta's popup walks
