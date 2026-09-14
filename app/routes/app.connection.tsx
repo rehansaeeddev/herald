@@ -184,7 +184,7 @@ export default function ConnectionRoute() {
                     </BlockStack>
                   </Box>
 
-                  <InlineStack gap="200">
+                  <InlineStack gap="200" align="space-between" blockAlign="center">
                     <Button variant="primary" url="/app/inbox">
                       Open inbox
                     </Button>
