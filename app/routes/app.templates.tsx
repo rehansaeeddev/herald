@@ -151,7 +151,9 @@ export default function TemplatesRoute() {
     <IndexTable.Row id={t.id} key={t.id} position={index} selected={selectedResources.includes(t.id)}>
       <IndexTable.Cell>
         <div style={{ maxWidth: 640, paddingBlock: 2 }}>
-          <Link url={`/app/templates/${t.id}`}>{t.name}</Link>
+          <Link url={`/app/templates/${t.id}`} dataPrimaryLink>
+            {t.name}
+          </Link>
           <div style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
             <Text as="span" variant="bodySm" tone="subdued">
               {t.status === "rejected" && t.rejectedReason ? t.rejectedReason : t.body}
