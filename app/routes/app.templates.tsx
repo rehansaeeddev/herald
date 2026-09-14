@@ -18,7 +18,7 @@ import { useMemo, useState } from "react";
 import { authenticate } from "../shopify.server";
 import { SectionHeading } from "../components/SectionHeading";
 import { TemplateStatus } from "../components/StatusBadge";
-import { WhatsAppPreview } from "../components/WhatsAppPreview";
+import { WhatsAppPhonePreview } from "../components/WhatsAppPhonePreview";
 import { useAppToast } from "../hooks/useAppToast";
 
 type Template = {
@@ -279,29 +279,17 @@ export default function TemplatesRoute() {
           {active ? (
             <Card>
               <BlockStack gap="300">
-                <SectionHeading title="Preview" subtitle="Rendered with sample variables." />
-                <WhatsAppPreview
-                  messages={[
-                    {
-                      from: "business",
-                      text: renderBody(active),
-                      time: "Now",
-                      template: true,
-                    },
-                  ]}
+                <SectionHeading
+                  title="Preview"
+                  subtitle="How the customer sees it in WhatsApp, with sample variables."
                 />
-                {active.buttons?.length ? (
-                  <InlineStack gap="150" wrap>
-                    {active.buttons.map((b) => (
-                      <Badge key={b}>{`↗ ${b}`}</Badge>
-                    ))}
-                  </InlineStack>
-                ) : null}
-                {active.footer ? (
-                  <Text as="span" tone="subdued" variant="bodySm">
-                    {active.footer}
-                  </Text>
-                ) : null}
+                <WhatsAppPhonePreview
+                  businessName="Oveelab"
+                  body={renderBody(active)}
+                  buttons={active.buttons}
+                  footer={active.footer}
+                  time="now"
+                />
               </BlockStack>
             </Card>
           ) : (
