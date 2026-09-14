@@ -90,6 +90,9 @@ export async function markMessageRead(
   waMessageId: string | null | undefined,
 ): Promise<SendResult> {
   if (!waMessageId) return { ok: false, error: "No message id." };
+  // Skip simulated/injected test ids — Meta doesn't know them and returns
+  // "access denied" (131005). Real inbound ids are marked read normally.
+  if (waMessageId.includes("TEST")) return { ok: false, error: "Skipped test id." };
   const secret = await getConnectionSecret(shop);
   if (!secret) return { ok: false, error: "Not connected." };
   return postMessage(secret, { status: "read", message_id: waMessageId });
