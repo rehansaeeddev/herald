@@ -21,7 +21,6 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
               id
               firstName
               lastName
-              email
               phone
               numberOfOrders
             }
@@ -31,10 +30,8 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
       { variables: { query: q } },
     );
   } catch (err) {
-    // Most common cause: Protected Customer Data Access not yet granted for the
-    // app in the Partner Dashboard. Report it instead of 500-ing the modal.
     const message = err instanceof Error ? err.message : "Customer search failed.";
-    const protectedData = /Customer object|protected/i.test(message);
+    const protectedData = /Customer object|protected|not approved/i.test(message);
     return {
       customers: [],
       error: protectedData
@@ -51,7 +48,6 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
             id: string;
             firstName?: string | null;
             lastName?: string | null;
-            email?: string | null;
             phone?: string | null;
             numberOfOrders?: string | null;
           };
@@ -65,12 +61,9 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     .filter((n) => Boolean(n.phone))
     .map((n) => ({
       id: n.id,
-      name:
-        [n.firstName, n.lastName].filter(Boolean).join(" ") ||
-        n.email ||
-        "Customer",
+      name: [n.firstName, n.lastName].filter(Boolean).join(" ") || "Customer",
       phone: n.phone as string,
-      email: n.email ?? null,
+      email: null as string | null,
       ordersCount: Number(n.numberOfOrders ?? 0),
     }));
 
