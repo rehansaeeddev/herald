@@ -1,13 +1,14 @@
 import type { CSSProperties } from "react";
 
 /**
- * A realistic WhatsApp phone mockup for previewing a template as the CUSTOMER
- * sees it. This is a "screenshot" of WhatsApp, so it uses WhatsApp's own colours
- * (teal header, beige chat wallpaper) — that's content, not the app's chrome, so
- * it's exempt from the app's neutral-surface rule.
+ * A realistic iPhone + WhatsApp mockup for previewing a template as the CUSTOMER
+ * sees it. iPhone-style chrome (Dynamic Island, iOS status bar, home indicator)
+ * around a WhatsApp chat. WhatsApp/iOS colours are used because this is a
+ * "screenshot" of WhatsApp — content, not the app's chrome — so it's exempt from
+ * the app's neutral-surface rule.
  *
- * A business template arrives on the customer's phone as an INCOMING message
- * (white bubble, left, no ticks), optionally with tappable buttons beneath.
+ * A business template arrives as an INCOMING message (white bubble, left, no
+ * ticks). The chat scrolls; header + composer stay pinned.
  */
 type Props = {
   businessName?: string;
@@ -24,8 +25,6 @@ const WA_TEXT = "#111b21";
 const WA_META = "#667781";
 const WA_LINK = "#027eb5";
 
-// Subtle wallpaper texture (faint dots) — evokes WhatsApp's doodle bg without
-// copying its artwork.
 const wallpaper: CSSProperties = {
   backgroundColor: WA_CHAT_BG,
   backgroundImage:
@@ -33,6 +32,46 @@ const wallpaper: CSSProperties = {
   backgroundSize: "22px 22px, 22px 22px",
   backgroundPosition: "0 0, 11px 11px",
 };
+
+function SignalBars() {
+  return (
+    <span style={{ display: "inline-flex", alignItems: "flex-end", gap: 1.5, height: 11 }}>
+      {[4, 6, 8, 10].map((h) => (
+        <span key={h} style={{ width: 2.5, height: h, background: "#fff", borderRadius: 1 }} />
+      ))}
+    </span>
+  );
+}
+
+function Battery() {
+  return (
+    <span style={{ display: "inline-flex", alignItems: "center", gap: 1 }}>
+      <span
+        style={{
+          width: 22,
+          height: 11,
+          border: "1px solid rgba(255,255,255,0.9)",
+          borderRadius: 3,
+          position: "relative",
+          display: "inline-block",
+        }}
+      >
+        <span
+          style={{
+            position: "absolute",
+            top: 1.5,
+            left: 1.5,
+            bottom: 1.5,
+            width: "72%",
+            background: "#fff",
+            borderRadius: 1,
+          }}
+        />
+      </span>
+      <span style={{ width: 1.5, height: 4, background: "rgba(255,255,255,0.9)", borderRadius: 1 }} />
+    </span>
+  );
+}
 
 export function WhatsAppPhonePreview({
   businessName = "Your store",
@@ -47,66 +86,92 @@ export function WhatsAppPhonePreview({
     <div style={{ display: "flex", justifyContent: "center" }}>
       <div
         style={{
+          boxSizing: "border-box",
           width: 300,
-          height: 520,
+          height: 620,
           display: "flex",
           flexDirection: "column",
-          borderRadius: 28,
+          borderRadius: 46,
           overflow: "hidden",
-          border: "10px solid #111b21",
-          boxShadow: "0 8px 30px rgba(0,0,0,0.18)",
+          border: "12px solid #1c1c1e",
+          boxShadow: "0 12px 36px rgba(0,0,0,0.28)",
           background: "#000",
+          position: "relative",
         }}
       >
-        {/* Header — pinned */}
-        <div
-          style={{
-            flex: "0 0 auto",
-            background: WA_TEAL,
-            color: "#fff",
-            display: "flex",
-            alignItems: "center",
-            gap: 10,
-            padding: "10px 12px",
-          }}
-        >
-          <span style={{ fontSize: 18, lineHeight: 1 }}>‹</span>
+        {/* Teal top block: iOS status bar + Dynamic Island + WhatsApp header */}
+        <div style={{ flex: "0 0 auto", background: WA_TEAL, color: "#fff", position: "relative" }}>
+          {/* Status bar */}
           <div
             style={{
-              width: 34,
-              height: 34,
-              borderRadius: "50%",
-              background: "rgba(255,255,255,0.25)",
               display: "flex",
               alignItems: "center",
-              justifyContent: "center",
+              justifyContent: "space-between",
+              padding: "9px 20px 4px",
+              fontSize: 12.5,
               fontWeight: 600,
-              fontSize: 14,
             }}
           >
-            {initials}
+            <span>9:41</span>
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
+              <SignalBars />
+              <span style={{ fontSize: 11, fontWeight: 600 }}>5G</span>
+              <Battery />
+            </span>
           </div>
-          <div style={{ display: "flex", flexDirection: "column", lineHeight: 1.2 }}>
-            <span style={{ fontWeight: 600, fontSize: 14 }}>{businessName}</span>
-            <span style={{ fontSize: 11, opacity: 0.85 }}>online</span>
-          </div>
-          <div style={{ marginLeft: "auto", display: "flex", gap: 14, opacity: 0.95 }}>
-            <span style={{ fontSize: 15 }}>📞</span>
-            <span style={{ fontSize: 15 }}>⋮</span>
+
+          {/* Dynamic Island */}
+          <div
+            style={{
+              position: "absolute",
+              top: 8,
+              left: "50%",
+              transform: "translateX(-50%)",
+              width: 92,
+              height: 26,
+              background: "#000",
+              borderRadius: 16,
+            }}
+          />
+
+          {/* WhatsApp conversation header */}
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 10,
+              padding: "6px 12px 10px",
+            }}
+          >
+            <span style={{ fontSize: 18, lineHeight: 1 }}>‹</span>
+            <div
+              style={{
+                width: 34,
+                height: 34,
+                borderRadius: "50%",
+                background: "rgba(255,255,255,0.25)",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                fontWeight: 600,
+                fontSize: 14,
+              }}
+            >
+              {initials}
+            </div>
+            <div style={{ display: "flex", flexDirection: "column", lineHeight: 1.2 }}>
+              <span style={{ fontWeight: 600, fontSize: 14 }}>{businessName}</span>
+              <span style={{ fontSize: 11, opacity: 0.85 }}>online</span>
+            </div>
+            <div style={{ marginLeft: "auto", display: "flex", gap: 14, opacity: 0.95 }}>
+              <span style={{ fontSize: 15 }}>📞</span>
+              <span style={{ fontSize: 15 }}>⋮</span>
+            </div>
           </div>
         </div>
 
-        {/* Chat area — scrolls; header + composer stay pinned */}
-        <div
-          style={{
-            ...wallpaper,
-            padding: "16px 12px",
-            flex: 1,
-            minHeight: 0,
-            overflowY: "auto",
-          }}
-        >
-          {/* Incoming (business) message bubble */}
+        {/* Chat area — scrolls */}
+        <div style={{ ...wallpaper, padding: "16px 12px", flex: 1, minHeight: 0, overflowY: "auto" }}>
           <div
             style={{
               background: WA_BUBBLE,
@@ -126,18 +191,9 @@ export function WhatsAppPhonePreview({
             {footer ? (
               <div style={{ color: WA_META, fontSize: 11, marginTop: 6 }}>{footer}</div>
             ) : null}
-            <div
-              style={{
-                color: WA_META,
-                fontSize: 10.5,
-                textAlign: "right",
-                marginTop: 2,
-              }}
-            >
+            <div style={{ color: WA_META, fontSize: 10.5, textAlign: "right", marginTop: 2 }}>
               {time}
             </div>
-
-            {/* Buttons render inside the message card in WhatsApp, divided */}
             {buttons.length ? (
               <div style={{ marginTop: 6, borderTop: "1px solid #e9edef" }}>
                 {buttons.map((b) => (
@@ -164,43 +220,40 @@ export function WhatsAppPhonePreview({
           </div>
         </div>
 
-        {/* Composer strip (visual only) — pinned */}
-        <div
-          style={{
-            flex: "0 0 auto",
-            background: "#f0f2f5",
-            display: "flex",
-            alignItems: "center",
-            gap: 8,
-            padding: "8px 10px",
-          }}
-        >
-          <div
-            style={{
-              flex: 1,
-              background: "#fff",
-              borderRadius: 18,
-              padding: "7px 12px",
-              color: WA_META,
-              fontSize: 12.5,
-            }}
-          >
-            Message
+        {/* Composer + home indicator — pinned */}
+        <div style={{ flex: "0 0 auto", background: "#f0f2f5" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 10px 6px" }}>
+            <div
+              style={{
+                flex: 1,
+                background: "#fff",
+                borderRadius: 18,
+                padding: "7px 12px",
+                color: WA_META,
+                fontSize: 12.5,
+              }}
+            >
+              Message
+            </div>
+            <div
+              style={{
+                width: 32,
+                height: 32,
+                borderRadius: "50%",
+                background: WA_TEAL,
+                color: "#fff",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                fontSize: 14,
+              }}
+            >
+              ➤
+            </div>
           </div>
-          <div
-            style={{
-              width: 32,
-              height: 32,
-              borderRadius: "50%",
-              background: WA_TEAL,
-              color: "#fff",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              fontSize: 14,
-            }}
-          >
-            ➤
+          {/* iOS home indicator */}
+          <div style={{ display: "flex", justifyContent: "center", paddingBottom: 7 }}>
+            <div style={{ width: 120, height: 5, borderRadius: 3, background: "#111b21", opacity: 0.85 }} />
           </div>
         </div>
       </div>
