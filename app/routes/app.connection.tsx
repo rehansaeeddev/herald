@@ -1,4 +1,4 @@
-import type { LoaderFunctionArgs } from "@remix-run/node";
+import type { ActionFunctionArgs, LoaderFunctionArgs } from "@remix-run/node";
 import { useFetcher, useLoaderData } from "@remix-run/react";
 import {
   Banner,
@@ -12,18 +12,19 @@ import {
   Layout,
   Link,
   List,
+  Modal,
   Page,
   Text,
   Tooltip,
 } from "@shopify/polaris";
 import { CheckCircleIcon, InfoIcon } from "@shopify/polaris-icons";
-import { useCallback } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import { authenticate } from "../shopify.server";
 import { SectionHeading } from "../components/SectionHeading";
 import { ConnectionStatus } from "../components/StatusBadge";
 import { EmbeddedSignupButton } from "../components/EmbeddedSignupButton";
-import { getSafeConnection } from "../lib/connection.server";
+import { disconnect, getSafeConnection } from "../lib/connection.server";
 import { useAppToast } from "../hooks/useAppToast";
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
@@ -42,10 +43,36 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   };
 };
 
+export const action = async ({ request }: ActionFunctionArgs) => {
+  const { session } = await authenticate.admin(request);
+  const form = await request.formData();
+  if (String(form.get("intent")) === "disconnect") {
+    await disconnect(session.shop);
+    return { ok: true, intent: "disconnect" };
+  }
+  return { ok: false };
+};
+
 export default function ConnectionRoute() {
   const { metaAppId, metaConfigId, connection } = useLoaderData<typeof loader>();
   const toast = useAppToast();
   const fetcher = useFetcher();
+  const disconnectFetcher = useFetcher<typeof action>();
+  const [confirmDisconnect, setConfirmDisconnect] = useState(false);
+
+  const disconnecting = disconnectFetcher.state !== "idle";
+
+  // Close the modal and confirm once the disconnect action returns.
+  useEffect(() => {
+    if (disconnectFetcher.state === "idle" && disconnectFetcher.data?.ok) {
+      setConfirmDisconnect(false);
+      toast.success("Disconnected. You can connect a different number now.");
+    }
+  }, [disconnectFetcher.state, disconnectFetcher.data, toast]);
+
+  const doDisconnect = useCallback(() => {
+    disconnectFetcher.submit({ intent: "disconnect" }, { method: "POST" });
+  }, [disconnectFetcher]);
 
   const handleSignupResult = useCallback(
     (result: {
@@ -162,7 +189,7 @@ export default function ConnectionRoute() {
                     <Button
                       variant="tertiary"
                       tone="critical"
-                      onClick={() => toast.error("Disconnect stub — wired in Phase 2.")}
+                      onClick={() => setConfirmDisconnect(true)}
                     >
                       Disconnect
                     </Button>
@@ -233,6 +260,29 @@ export default function ConnectionRoute() {
           </Card>
         </Layout.Section>
       </Layout>
+
+      <Modal
+        open={confirmDisconnect}
+        onClose={() => setConfirmDisconnect(false)}
+        title="Disconnect WhatsApp?"
+        primaryAction={{
+          content: "Disconnect",
+          destructive: true,
+          onAction: doDisconnect,
+          loading: disconnecting,
+        }}
+        secondaryActions={[
+          { content: "Cancel", onAction: () => setConfirmDisconnect(false), disabled: disconnecting },
+        ]}
+      >
+        <Modal.Section>
+          <Text as="p" variant="bodyMd">
+            Herald will stop sending and receiving messages for this store until you
+            reconnect. Your WhatsApp number itself isn't affected — you can connect it
+            again (or a different number) anytime.
+          </Text>
+        </Modal.Section>
+      </Modal>
     </Page>
   );
 }
