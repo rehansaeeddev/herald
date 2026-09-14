@@ -1,4 +1,5 @@
 import db from "../db.server";
+import { unauthenticated } from "../shopify.server";
 
 /**
  * Data-access helpers for the Inbox. A Conversation is a WhatsApp thread with a
@@ -285,6 +286,59 @@ export async function markConversationRead(
     orderBy: { timestamp: "desc" },
   });
   return lastInbound?.waMessageId ?? null;
+}
+
+/**
+ * Enriches a Contact from Shopify: matches the WhatsApp number to a Shopify
+ * customer (by phone) and stores their name, order count, and customer id, so
+ * the Inbox shows real context. Best-effort — needs Protected Customer Data
+ * Access; silently no-ops if it's not granted or there's no match.
+ * Uses `unauthenticated.admin` so it works outside a request (e.g. webhooks).
+ */
+export async function enrichContactFromShopify(
+  shop: string,
+  waId: string,
+): Promise<void> {
+  try {
+    const { admin } = await unauthenticated.admin(shop);
+    const phone = `+${waId}`;
+    const resp = await admin.graphql(
+      `#graphql
+      query MatchCustomer($q: String!) {
+        customers(first: 1, query: $q) {
+          edges { node { id firstName lastName numberOfOrders } }
+        }
+      }`,
+      { variables: { q: `phone:${phone}` } },
+    );
+    const body = (await resp.json()) as {
+      data?: {
+        customers?: {
+          edges?: Array<{
+            node: {
+              id: string;
+              firstName?: string | null;
+              lastName?: string | null;
+              numberOfOrders?: string | null;
+            };
+          }>;
+        };
+      };
+    };
+    const node = body.data?.customers?.edges?.[0]?.node;
+    if (!node) return;
+    const name = [node.firstName, node.lastName].filter(Boolean).join(" ");
+    await db.contact.updateMany({
+      where: { shop, waId },
+      data: {
+        name: name || undefined,
+        shopifyCustomerId: node.id,
+        ordersCount: Number(node.numberOfOrders ?? 0),
+      },
+    });
+  } catch {
+    // Protected data not granted, no match, or transient — never block on it.
+  }
 }
 
 /** Updates a message's delivery status from a status webhook (by wamid). */

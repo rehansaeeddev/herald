@@ -25,6 +25,7 @@ import { Dot } from "../components/Dot";
 import { MessageTicks } from "../components/MessageTicks";
 import { useAppToast } from "../hooks/useAppToast";
 import {
+  enrichContactFromShopify,
   getConversationRecipient,
   getConversationThread,
   listConversations,
@@ -83,6 +84,10 @@ export const action = async ({ request }: ActionFunctionArgs) => {
       shopifyCustomerId: String(form.get("shopifyCustomerId") ?? "") || null,
       ordersCount: Number(form.get("ordersCount") ?? 0),
     });
+    // Manual entries only have a number — try to match a Shopify customer.
+    if (!form.get("shopifyCustomerId")) {
+      await enrichContactFromShopify(shop, waId);
+    }
 
     const template = String(form.get("template") ?? "hello_world");
     const result = await sendTemplateMessage(shop, { to: waId, template });

@@ -1,5 +1,6 @@
 import type { ActionFunctionArgs, LoaderFunctionArgs } from "@remix-run/node";
 import {
+  enrichContactFromShopify,
   recordInbound,
   resolveShopByPhoneNumberId,
   updateMessageStatus,
@@ -55,6 +56,8 @@ export const action = async ({ request }: ActionFunctionArgs) => {
             waMessageId: m.id,
             type: m.type,
           });
+          // Best-effort: match to a Shopify customer for name + order context.
+          await enrichContactFromShopify(shop, m.from);
         }
 
         for (const s of value.statuses ?? []) {
