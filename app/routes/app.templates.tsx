@@ -3,12 +3,15 @@ import { useLoaderData } from "@remix-run/react";
 import {
   Badge,
   BlockStack,
+  Box,
   Button,
   Card,
   Checkbox,
   InlineGrid,
   InlineStack,
   Page,
+  ResourceItem,
+  ResourceList,
   Select,
   Text,
   TextField,
@@ -284,28 +287,48 @@ export default function TemplatesRoute() {
             </Card>
           )}
 
-          {/* Row 2, left — templates list (compact, fixed height, scrolls) */}
-          <Card>
-            <BlockStack gap="300">
+          {/* Row 2, left — templates list (Polaris ResourceList; scrolls) */}
+          <Card padding="0">
+            <Box padding="300" borderBlockEndWidth="025" borderColor="border">
               <SectionHeading title={`Templates · ${filtered.length}`} />
-              <div style={{ maxHeight: 320, overflowY: "auto" }}>
-                <BlockStack gap="150">
-                  {filtered.map((t) => (
-                    <TemplateRow
-                      key={t.id}
-                      template={t}
-                      active={t.id === active?.id}
-                      onSelect={() => setSelectedId(t.id)}
-                    />
-                  ))}
-                  {filtered.length === 0 ? (
-                    <Text as="p" tone="subdued" variant="bodyMd">
-                      No templates match this filter.
-                    </Text>
-                  ) : null}
-                </BlockStack>
-              </div>
-            </BlockStack>
+            </Box>
+            <div style={{ maxHeight: 320, overflowY: "auto" }}>
+              {filtered.length === 0 ? (
+                <Box padding="400">
+                  <Text as="p" tone="subdued" variant="bodyMd">
+                    No templates match this filter.
+                  </Text>
+                </Box>
+              ) : (
+                <ResourceList
+                  resourceName={{ singular: "template", plural: "templates" }}
+                  items={filtered}
+                  renderItem={(t) => (
+                    <ResourceItem
+                      id={t.id}
+                      onClick={() => setSelectedId(t.id)}
+                      accessibilityLabel={`View ${t.name}`}
+                    >
+                      <InlineStack align="space-between" blockAlign="center" gap="300" wrap={false}>
+                        <BlockStack gap="050" inlineAlign="start">
+                          <Text as="span" variant="bodyMd" fontWeight="semibold">
+                            {t.name}
+                          </Text>
+                          <Text as="span" tone="subdued" variant="bodySm" truncate>
+                            {t.body}
+                          </Text>
+                        </BlockStack>
+                        <InlineStack gap="150" wrap={false} blockAlign="center">
+                          <Badge>{t.category}</Badge>
+                          <Badge>{t.language.toUpperCase()}</Badge>
+                          <TemplateStatus status={t.status} />
+                        </InlineStack>
+                      </InlineStack>
+                    </ResourceItem>
+                  )}
+                />
+              )}
+            </div>
           </Card>
 
           {/* Row 2, right — preview (no card; the phone mockup stands on its own) */}
@@ -395,52 +418,6 @@ export default function TemplatesRoute() {
         ) : null}
       </BlockStack>
     </Page>
-  );
-}
-
-function TemplateRow({
-  template,
-  active,
-  onSelect,
-}: {
-  template: Template;
-  active: boolean;
-  onSelect: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onSelect}
-      style={{
-        all: "unset",
-        cursor: "pointer",
-        display: "block",
-        width: "100%",
-        padding: "8px 10px",
-        borderRadius: 8,
-        background: active
-          ? "var(--p-color-bg-surface-selected, var(--p-color-bg-surface))"
-          : "var(--p-color-bg-surface)",
-        border: "1px solid var(--p-color-border)",
-        boxSizing: "border-box",
-      }}
-    >
-      <InlineStack align="space-between" blockAlign="center" gap="300">
-        <BlockStack gap="050" inlineAlign="start">
-          <Text as="span" variant="bodyMd" fontWeight="semibold">
-            {template.name}
-          </Text>
-          <Text as="span" tone="subdued" variant="bodySm" truncate>
-            {template.body}
-          </Text>
-        </BlockStack>
-        <InlineStack gap="150">
-          <Badge>{template.category}</Badge>
-          <Badge>{template.language.toUpperCase()}</Badge>
-          <TemplateStatus status={template.status} />
-        </InlineStack>
-      </InlineStack>
-    </button>
   );
 }
 
