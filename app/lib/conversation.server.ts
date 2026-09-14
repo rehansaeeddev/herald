@@ -191,6 +191,89 @@ export async function recordOutbound(
   });
 }
 
+/**
+ * Maps an incoming webhook's phone_number_id to a shop. Falls back to the single
+ * connection in dev (the dev-override test number won't match a stored id).
+ */
+export async function resolveShopByPhoneNumberId(
+  phoneNumberId?: string,
+): Promise<string | null> {
+  if (phoneNumberId) {
+    const c = await db.whatsAppConnection.findFirst({ where: { phoneNumberId } });
+    if (c) return c.shop;
+    if (process.env.WHATSAPP_DEV_PHONE_NUMBER_ID === phoneNumberId) {
+      return firstConnectedShop();
+    }
+    return firstConnectedShop(); // dev: single-tenant fallback
+  }
+  return firstConnectedShop();
+}
+
+async function firstConnectedShop(): Promise<string | null> {
+  const c = await db.whatsAppConnection.findFirst({ orderBy: { createdAt: "asc" } });
+  return c?.shop ?? null;
+}
+
+/**
+ * Records an inbound (customer) message: upserts the Contact, opens/finds the
+ * conversation, marks it unread, and opens the 24-hour service window.
+ */
+export async function recordInbound(
+  shop: string,
+  input: { waId: string; name?: string | null; text?: string | null; waMessageId?: string | null; type?: string },
+): Promise<void> {
+  const contact = await db.contact.upsert({
+    where: { shop_waId: { shop, waId: input.waId } },
+    update: { name: input.name ?? undefined, lastMessageAt: new Date() },
+    create: { shop, waId: input.waId, name: input.name ?? null, lastMessageAt: new Date() },
+  });
+
+  let convo = await db.conversation.findFirst({
+    where: { shop, contactId: contact.id, status: "open" },
+  });
+  if (!convo) {
+    convo = await db.conversation.create({
+      data: { shop, contactId: contact.id, status: "open" },
+    });
+  }
+
+  const body = input.text?.trim() || `[${input.type ?? "message"}]`;
+  await db.message.create({
+    data: {
+      shop,
+      conversationId: convo.id,
+      direction: "inbound",
+      type: input.type ?? "text",
+      body,
+      waMessageId: input.waMessageId ?? null,
+      status: "received",
+    },
+  });
+  await db.conversation.update({
+    where: { id: convo.id },
+    data: {
+      unread: true,
+      lastMessagePreview: body.slice(0, 120),
+      lastMessageAt: new Date(),
+      // Customer just messaged us — free-form replies allowed for 24h.
+      windowExpiresAt: new Date(Date.now() + 24 * 3600 * 1000),
+    },
+  });
+}
+
+/** Updates a message's delivery status from a status webhook (by wamid). */
+export async function updateMessageStatus(
+  shop: string,
+  waMessageId: string | undefined,
+  status: string,
+): Promise<void> {
+  if (!waMessageId) return;
+  await db.message.updateMany({
+    where: { shop, waMessageId },
+    data: { status },
+  });
+}
+
 /** Returns the contact's waId for a conversation (the recipient to send to). */
 export async function getConversationRecipient(
   shop: string,
