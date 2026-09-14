@@ -528,18 +528,22 @@ function NewConversationModal({ open, onClose }: { open: boolean; onClose: () =>
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [q, open]);
 
-  // On success: close the modal, clear inputs, and open the new thread.
-  // On failure: surface the error and keep the modal open.
+  // The conversation is created before the send, so whenever we get a
+  // conversationId back, open that thread and close the modal — even if the
+  // send itself failed (it shows as a failed message in the thread). Only keep
+  // the modal open when no conversation was created (e.g. an invalid number).
   useEffect(() => {
     if (startFetcher.state !== "idle" || !startFetcher.data) return;
-    if (startFetcher.data.ok && startFetcher.data.conversationId) {
+    const { ok, conversationId, error } = startFetcher.data;
+    if (conversationId) {
+      if (!ok) toast.error(error ?? "Message failed to send — see the thread.");
       setQ("");
       setManualName("");
       setManualPhone("");
       onClose();
-      navigate(`/app/inbox?c=${startFetcher.data.conversationId}`);
-    } else if (!startFetcher.data.ok) {
-      toast.error(startFetcher.data.error ?? "Couldn't start the conversation.");
+      navigate(`/app/inbox?c=${conversationId}`);
+    } else if (!ok) {
+      toast.error(error ?? "Couldn't start the conversation.");
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [startFetcher.state, startFetcher.data]);
