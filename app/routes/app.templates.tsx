@@ -9,6 +9,7 @@ import {
   Checkbox,
   InlineGrid,
   InlineStack,
+  Layout,
   Page,
   ResourceItem,
   ResourceList,
@@ -189,6 +190,7 @@ export default function TemplatesRoute() {
 
   return (
     <Page
+      fullWidth
       title="Templates"
       subtitle="Pre-approved message shapes. Meta reviews new templates before you can send them."
       backAction={{ content: "Dashboard", url: "/app" }}
@@ -288,9 +290,9 @@ export default function TemplatesRoute() {
           )}
         </InlineGrid>
 
-        {/* Templates list (grows to fill) + phone preview (fixed width) */}
-        <div style={{ display: "flex", gap: 20, alignItems: "flex-start", flexWrap: "wrap" }}>
-          <div style={{ flex: "1 1 360px", minWidth: 0 }}>
+        {/* Templates list (wide main) + phone preview (aside) */}
+        <Layout>
+          <Layout.Section>
             {/* templates list (Polaris ResourceList; scrolls) */}
             <Card padding="0">
             <Box padding="300" borderBlockEndWidth="025" borderColor="border">
@@ -336,10 +338,10 @@ export default function TemplatesRoute() {
               )}
               </div>
             </Card>
-          </div>
+          </Layout.Section>
 
-          {/* Phone preview — fixed width, stands on its own */}
-          <div style={{ flex: "0 0 300px" }}>
+          {/* Phone preview — aside */}
+          <Layout.Section variant="oneThird">
             {active ? (
               <BlockStack gap="300">
                 <SectionHeading
@@ -361,8 +363,8 @@ export default function TemplatesRoute() {
                 </Text>
               </Card>
             )}
-          </div>
-        </div>
+          </Layout.Section>
+        </Layout>
 
         {showNew ? (
           <Card>
