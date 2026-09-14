@@ -1,5 +1,5 @@
 import db from "../db.server";
-import { encryptSecret } from "./crypto.server";
+import { decryptSecret, encryptSecret } from "./crypto.server";
 
 /**
  * Data-access helpers for a shop's WhatsApp connection. The encrypted token
@@ -54,6 +54,31 @@ export async function getSafeConnection(shop: string): Promise<SafeConnection | 
   };
 }
 
+/**
+ * Server-only: returns the DECRYPTED token + phoneNumberId for making Cloud API
+ * calls. Never expose this to a loader/JSON response — use getSafeConnection for
+ * anything that reaches the browser.
+ */
+export async function getConnectionSecret(
+  shop: string,
+): Promise<{ phoneNumberId: string | null; token: string | null } | null> {
+  // Dev override: send via a Herald-app test number so messages deliver without
+  // Trade Serve App Review. Set BOTH in .env (never commit them). Remove them to
+  // fall back to the real stored connection.
+  const devToken = process.env.WHATSAPP_DEV_TOKEN;
+  const devPhoneId = process.env.WHATSAPP_DEV_PHONE_NUMBER_ID;
+  if (devToken && devPhoneId) {
+    return { phoneNumberId: devPhoneId, token: devToken };
+  }
+
+  const c = await db.whatsAppConnection.findUnique({ where: { shop } });
+  if (!c) return null;
+  return {
+    phoneNumberId: c.phoneNumberId,
+    token: c.accessTokenEncrypted ? decryptSecret(c.accessTokenEncrypted) : null,
+  };
+}
+
 /** Generates a per-shop webhook verify token (stable once created). */
 function makeVerifyToken(shop: string): string {
   const slug = shop.replace(/\.myshopify\.com$/, "").replace(/[^a-z0-9]/gi, "_");
@@ -89,6 +114,8 @@ type EmbeddedInput = {
   wabaId?: string;
   accessToken: string;
   tokenExpiresAt?: Date;
+  /** "coexistence" for Business-app onboarding; defaults to "embedded_signup". */
+  connectedVia?: "embedded_signup" | "coexistence";
 };
 
 /** Saves the result of a completed Embedded Signup exchange. */
@@ -96,7 +123,7 @@ export async function saveEmbeddedConnection(shop: string, input: EmbeddedInput)
   const existing = await db.whatsAppConnection.findUnique({ where: { shop } });
   const data = {
     status: "connected",
-    connectedVia: "embedded_signup",
+    connectedVia: input.connectedVia ?? "embedded_signup",
     phoneNumberId: input.phoneNumberId ?? existing?.phoneNumberId ?? null,
     wabaId: input.wabaId ?? existing?.wabaId ?? null,
     accessTokenEncrypted: encryptSecret(input.accessToken),

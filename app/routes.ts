@@ -1,3 +1,7 @@
-import { flatRoutes } from "@remix-run/fs-routes";
+import { flatRoutes } from "@react-router/fs-routes";
+import type { RouteConfig } from "@react-router/dev/routes";
 
-export default flatRoutes();
+// Flat-file routing (same convention as before): app/routes/*.tsx, with the
+// trailing-underscore escape (e.g. app.templates_.$id) opting a route out of
+// its parent's layout.
+export default flatRoutes({ ignoredRouteFiles: ["**/.*"] }) satisfies RouteConfig;

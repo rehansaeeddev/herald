@@ -1,19 +1,12 @@
-import type { ActionFunctionArgs } from "@remix-run/node";
+import type { ActionFunctionArgs } from "react-router";
 import { authenticate } from "../shopify.server";
-import {
-  saveManualConnection,
-  saveEmbeddedConnection,
-} from "../lib/connection.server";
+import { saveEmbeddedConnection } from "../lib/connection.server";
 import db from "../db.server";
 
 /**
- * Connects a merchant's WhatsApp account — from either the Embedded Signup
- * popup or a manual credential paste — and persists it (token encrypted).
- *
- * For embedded_signup, the browser gives us an authorization `code`. The real
- * token exchange (documented below) needs META_APP_SECRET and runs server-side.
- * Until Tech Provider approval lands, we persist the ids and mark the row so the
- * UI reflects a real connection; the token exchange is the one remaining wire.
+ * Connects a merchant's WhatsApp account via the Embedded Signup popup and
+ * persists it (token encrypted). The browser gives us an authorization `code`;
+ * the token exchange runs server-side with META_APP_SECRET.
  */
 export const action = async ({ request }: ActionFunctionArgs) => {
   const { session } = await authenticate.admin(request);
@@ -22,33 +15,36 @@ export const action = async ({ request }: ActionFunctionArgs) => {
   const intent = String(form.get("intent") ?? "");
 
   try {
-    if (intent === "manual") {
-      const phoneNumberId = String(form.get("phoneNumberId") ?? "").trim();
-      const wabaId = String(form.get("wabaId") ?? "").trim();
-      const accessToken = String(form.get("accessToken") ?? "").trim();
-      if (!phoneNumberId || !wabaId || !accessToken) {
-        return { ok: false, error: "All three fields are required." };
-      }
-      await saveManualConnection(shop, { phoneNumberId, wabaId, accessToken });
-      await logEvent(shop, "system", "success", "WhatsApp connected manually");
-      return { ok: true, method: "manual" };
-    }
-
     if (intent === "embedded_signup") {
       const code = String(form.get("code") ?? "");
       const phoneNumberId = String(form.get("phoneNumberId") ?? "") || undefined;
       const wabaId = String(form.get("wabaId") ?? "") || undefined;
+      // Coexistence (Business-app onboarding) returns only a waba_id — the number
+      // is already registered, so we resolve its phone_number_id from the WABA.
+      const coexistence = String(form.get("coexistence") ?? "") === "1";
 
       const token = await exchangeCodeForToken(code);
       if (token) {
+        let resolvedPhoneId = phoneNumberId;
+        if (!resolvedPhoneId && wabaId) {
+          resolvedPhoneId = await fetchFirstPhoneNumberId(wabaId, token.accessToken);
+        }
         await saveEmbeddedConnection(shop, {
-          phoneNumberId,
+          phoneNumberId: resolvedPhoneId,
           wabaId,
           accessToken: token.accessToken,
           tokenExpiresAt: token.expiresAt,
+          connectedVia: coexistence ? "coexistence" : "embedded_signup",
         });
-        await logEvent(shop, "system", "success", "WhatsApp connected via Embedded Signup");
-        return { ok: true, method: "embedded_signup" };
+        await logEvent(
+          shop,
+          "system",
+          "success",
+          coexistence
+            ? "WhatsApp connected via coexistence (Business app)"
+            : "WhatsApp connected via Embedded Signup",
+        );
+        return { ok: true, method: coexistence ? "coexistence" : "embedded_signup" };
       }
 
       // No app secret yet (pre-approval) — record ids so the UI advances.
@@ -99,6 +95,33 @@ async function exchangeCodeForToken(
   if (!data.access_token) return null;
   const expiresAt = new Date(Date.now() + (data.expires_in ?? 60 * 24 * 3600) * 1000);
   return { accessToken: data.access_token, expiresAt };
+}
+
+/**
+ * Looks up the first registered phone number id on a WABA. Used for coexistence,
+ * where the Embedded Signup popup returns only a waba_id (the number is already
+ * registered on the Business app). Best-effort: returns undefined on any error.
+ */
+async function fetchFirstPhoneNumberId(
+  wabaId: string,
+  accessToken: string,
+): Promise<string | undefined> {
+  try {
+    const url = new URL(`https://graph.facebook.com/v23.0/${wabaId}/phone_numbers`);
+    url.searchParams.set("fields", "id,display_phone_number");
+    const res = await fetch(url.toString(), {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    });
+    if (!res.ok) {
+      console.error("[connect] phone_numbers lookup failed", await res.text());
+      return undefined;
+    }
+    const body = (await res.json()) as { data?: Array<{ id?: string }> };
+    return body.data?.[0]?.id;
+  } catch (err) {
+    console.error("[connect] phone_numbers lookup error", err);
+    return undefined;
+  }
 }
 
 async function logEvent(
