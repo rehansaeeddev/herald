@@ -58,14 +58,17 @@ export async function listAutomations(
     const trigger = TRIGGER_LABEL[a.trigger] ?? a.trigger;
     const stepCount = a._count.steps;
     const messages = `${stepCount} message${stepCount === 1 ? "" : "s"}`;
+    // read/click rates aren't aggregated live yet; if present in config we show
+    // them (used by seeded demo data), otherwise "—".
+    const cfg = (a.config ?? {}) as { readRate?: number; clickRate?: number };
     return {
       id: a.id,
       name: a.name,
       description: `${trigger} · ${messages} · edited ${relativeTime(a.updatedAt)}`,
       status: (a.status as AutomationRow["status"]) ?? "draft",
       sends: a.sendsCount,
-      readRate: null, // not tracked per automation yet
-      clickRate: null,
+      readRate: typeof cfg.readRate === "number" ? cfg.readRate : null,
+      clickRate: typeof cfg.clickRate === "number" ? cfg.clickRate : null,
       revenueCents: a.revenueCents,
     };
   });
