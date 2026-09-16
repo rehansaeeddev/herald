@@ -26,6 +26,8 @@ export type TemplateButton = {
 
 export type Template = {
   id: string;
+  /** Meta's numeric template id (present on synced templates; needed to edit). */
+  metaId?: string;
   name: string;
   body: string;
   status: TemplateStatus;

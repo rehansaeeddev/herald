@@ -38,15 +38,25 @@ import {
 } from "../lib/templates.data";
 import {
   createMetaTemplate,
+  deleteDraft,
   deleteMetaTemplate,
+  editMetaTemplate,
   fetchMetaTemplates,
+  getDraft,
+  saveDraft,
+  type TemplateInput,
 } from "../lib/templates.server";
-import { sendTemplateMessage } from "../lib/whatsapp.server";
+import {
+  sendTemplateMessage,
+  type TemplateButtonParam,
+} from "../lib/whatsapp.server";
 
 export const loader = async ({ request, params }: LoaderFunctionArgs) => {
   const { session } = await authenticate.admin(request);
   const id = params.id ?? "";
-  // Prefer the live Meta template; fall back to the sample catalog.
+  // Local draft first, then the live Meta template, then the sample catalog.
+  const draft = await getDraft(session.shop, id);
+  if (draft) return { template: draft, source: "draft" as const };
   const result = await fetchMetaTemplates(session.shop);
   if (result.ok) {
     const found = result.templates.find((t) => t.id === id);
@@ -66,20 +76,45 @@ export const action = async ({ request, params }: ActionFunctionArgs) => {
   const intent = String(form.get("intent") ?? "");
 
   if (intent === "delete") {
+    // A draft lives only in our DB; a synced template is deleted on Meta.
+    const draftId = String(form.get("draftId") ?? "");
+    if (draftId) {
+      await deleteDraft(shop, draftId);
+      return redirect("/app/templates");
+    }
     const name = String(form.get("name") ?? params.id ?? "");
     const res = await deleteMetaTemplate(shop, name);
     if (res.ok) return redirect("/app/templates");
     return { ok: false, intent, error: res.error } satisfies ActionResult;
   }
 
+  if (intent === "save_draft") {
+    let payload: Parameters<typeof saveDraft>[1];
+    try {
+      payload = JSON.parse(String(form.get("payload") ?? "{}"));
+    } catch {
+      return { ok: false, intent, error: "Invalid draft data." } satisfies ActionResult;
+    }
+    const res = await saveDraft(shop, payload);
+    return { ok: res.ok, intent, error: res.ok ? null : res.error } satisfies ActionResult;
+  }
+
   if (intent === "submit_review") {
-    let payload: Parameters<typeof createMetaTemplate>[1];
+    let payload: TemplateInput & { metaId?: string; draftId?: string };
     try {
       payload = JSON.parse(String(form.get("payload") ?? "{}"));
     } catch {
       return { ok: false, intent, error: "Invalid template data." } satisfies ActionResult;
     }
-    const res = await createMetaTemplate(shop, payload);
+    // Existing (synced) template → edit + resubmit; brand-new / draft → create.
+    const res = payload.metaId
+      ? await editMetaTemplate(shop, payload.metaId, payload)
+      : await createMetaTemplate(shop, payload);
+    // A draft that submitted successfully is now on Meta — remove the local copy.
+    if (res.ok && payload.draftId) {
+      await deleteDraft(shop, payload.draftId);
+      return redirect("/app/templates");
+    }
     return { ok: res.ok, intent, error: res.ok ? null : res.error } satisfies ActionResult;
   }
 
@@ -95,7 +130,14 @@ export const action = async ({ request, params }: ActionFunctionArgs) => {
     } catch {
       // send without variables
     }
-    const res = await sendTemplateMessage(shop, { to, template, language, variables });
+    let buttons: TemplateButtonParam[] = [];
+    try {
+      const parsed = JSON.parse(String(form.get("buttons") ?? "[]"));
+      if (Array.isArray(parsed)) buttons = parsed;
+    } catch {
+      // send without button params
+    }
+    const res = await sendTemplateMessage(shop, { to, template, language, variables, buttons });
     return { ok: res.ok, intent, error: res.ok ? null : res.error } satisfies ActionResult;
   }
 
@@ -140,6 +182,8 @@ export default function TemplateDetailRoute() {
   const toast = useAppToast();
   const fetcher = useFetcher<ActionResult>();
   const busy = fetcher.state !== "idle";
+  const isDraft = source === "draft";
+  const draftId = isDraft ? template.id : undefined;
 
   const status = STATUS_META[template.status];
   const banner = STATUS_BANNER[template.status];
@@ -195,6 +239,8 @@ export default function TemplateDetailRoute() {
       {
         intent: "submit_review",
         payload: JSON.stringify({
+          metaId: template.metaId,
+          draftId,
           name: name.trim(),
           category: category as TemplateCategory,
           language,
@@ -208,7 +254,42 @@ export default function TemplateDetailRoute() {
     );
 
   const confirmDelete = () =>
-    fetcher.submit({ intent: "delete", name: template.name }, { method: "post" });
+    fetcher.submit(
+      { intent: "delete", name: template.name, draftId: draftId ?? "" },
+      { method: "post" },
+    );
+
+  const saveDraftAction = () =>
+    fetcher.submit(
+      {
+        intent: "save_draft",
+        payload: JSON.stringify({
+          id: draftId,
+          name: name.trim(),
+          category: category as TemplateCategory,
+          language,
+          body,
+          footer: footer || undefined,
+          buttons,
+          values: effectiveValues,
+        }),
+      },
+      { method: "post" },
+    );
+
+  // Coupon params for copy-code buttons (index matches the template's button order).
+  const buttonParams = (): TemplateButtonParam[] =>
+    (template.buttonSpecs ?? []).flatMap((b, i) =>
+      b.type === "copy_code"
+        ? [
+            {
+              subType: "copy_code",
+              index: String(i),
+              parameters: [{ type: "coupon_code", coupon_code: b.value || "SAVE15" }],
+            },
+          ]
+        : [],
+    );
 
   const sendTest = () =>
     fetcher.submit(
@@ -218,6 +299,7 @@ export default function TemplateDetailRoute() {
         template: template.name,
         language,
         variables: JSON.stringify(orderedValues()),
+        buttons: JSON.stringify(buttonParams()),
       },
       { method: "post" },
     );
@@ -237,6 +319,10 @@ export default function TemplateDetailRoute() {
       } else {
         toast.error(data.error ?? "Test send failed.");
       }
+    } else if (data.intent === "save_draft") {
+      data.ok
+        ? toast.success("Draft saved.")
+        : toast.error(data.error ?? "Couldn't save the draft.");
     } else if (data.intent === "delete" && !data.ok) {
       toast.error(data.error ?? "Couldn't delete the template.");
     }
@@ -249,7 +335,7 @@ export default function TemplateDetailRoute() {
         <button variant="primary" onClick={submitReview}>
           Submit for review
         </button>
-        <button onClick={() => toast.success("Draft saved locally.")}>Save draft</button>
+        <button onClick={saveDraftAction}>Save draft</button>
         <button tone="critical" onClick={() => setShowDelete(true)}>
           Delete
         </button>

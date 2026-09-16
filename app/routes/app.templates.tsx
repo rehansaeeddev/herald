@@ -27,6 +27,8 @@ import { useAppToast } from "../hooks/useAppToast";
 import {
   STATUS_META,
   TEMPLATES,
+  extractVariables,
+  sampleValueFor,
   type Template,
   type TemplateCategory,
   type TemplateStatus,
@@ -35,22 +37,36 @@ import {
   createMetaTemplate,
   deleteMetaTemplate,
   fetchMetaTemplates,
+  listDrafts,
+  saveDraft,
 } from "../lib/templates.server";
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   const { session } = await authenticate.admin(request);
-  const result = await fetchMetaTemplates(session.shop);
+  const [result, drafts] = await Promise.all([
+    fetchMetaTemplates(session.shop),
+    listDrafts(session.shop),
+  ]);
   if (result.ok) {
-    return { templates: result.templates, source: "meta" as const, syncError: null };
+    return {
+      templates: [...drafts, ...result.templates],
+      source: "meta" as const,
+      syncError: null,
+    };
   }
   // Not connected or Meta unreachable → show the sample catalog so the page
-  // still demonstrates the module.
-  return { templates: TEMPLATES, source: "sample" as const, syncError: result.error };
+  // still demonstrates the module. Local drafts still show either way.
+  return {
+    templates: [...drafts, ...TEMPLATES],
+    source: "sample" as const,
+    syncError: result.error,
+  };
 };
 
 type TemplatesActionResult =
   | { intent: "bulk_delete"; ok: boolean; deleted: number; failed: number }
-  | { intent: "create"; ok: boolean; error?: string | null };
+  | { intent: "create"; ok: boolean; error?: string | null }
+  | { intent: "save_draft"; ok: boolean; error?: string | null };
 
 export const action = async ({ request }: ActionFunctionArgs) => {
   const { session } = await authenticate.admin(request);
@@ -87,6 +103,21 @@ export const action = async ({ request }: ActionFunctionArgs) => {
     const res = await createMetaTemplate(session.shop, payload);
     return {
       intent: "create",
+      ok: res.ok,
+      error: res.ok ? null : res.error,
+    } satisfies TemplatesActionResult;
+  }
+
+  if (intent === "save_draft") {
+    let payload: Parameters<typeof saveDraft>[1];
+    try {
+      payload = JSON.parse(String(form.get("payload") ?? "{}"));
+    } catch {
+      return { intent: "save_draft", ok: false, error: "Invalid draft data." } satisfies TemplatesActionResult;
+    }
+    const res = await saveDraft(session.shop, payload);
+    return {
+      intent: "save_draft",
       ok: res.ok,
       error: res.ok ? null : res.error,
     } satisfies TemplatesActionResult;
@@ -135,6 +166,8 @@ export default function TemplatesRoute() {
   const [newCategory, setNewCategory] = useState("Marketing");
   const [newLanguage, setNewLanguage] = useState("English");
   const [newBody, setNewBody] = useState("");
+  const [newValues, setNewValues] = useState<Record<string, string>>({});
+  const newVars = useMemo(() => extractVariables(newBody), [newBody]);
 
   const rejectedCount = useMemo(
     () => templates.filter((t) => t.status === "rejected").length,
@@ -205,8 +238,19 @@ export default function TemplatesRoute() {
         setShowNew(false);
         setNewName("");
         setNewBody("");
+        setNewValues({});
       } else {
         toast.error(data.error ?? "Couldn't submit the template.");
+      }
+    } else if (data.intent === "save_draft") {
+      if (data.ok) {
+        toast.success("Draft saved.");
+        setShowNew(false);
+        setNewName("");
+        setNewBody("");
+        setNewValues({});
+      } else {
+        toast.error(data.error ?? "Couldn't save the draft.");
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -244,6 +288,27 @@ export default function TemplatesRoute() {
           category: newCategory as TemplateCategory,
           language: newLanguage,
           body: newBody,
+          values: newValues,
+        }),
+      },
+      { method: "post" },
+    );
+  };
+
+  const saveDraftNew = () => {
+    if (!newName.trim() || !newBody.trim()) {
+      toast.error("Name and body are required.");
+      return;
+    }
+    fetcher.submit(
+      {
+        intent: "save_draft",
+        payload: JSON.stringify({
+          name: newName.trim(),
+          category: newCategory,
+          language: newLanguage,
+          body: newBody,
+          values: newValues,
         }),
       },
       { method: "post" },
@@ -419,7 +484,10 @@ export default function TemplatesRoute() {
         onClose={() => setShowNew(false)}
         title="Create template"
         primaryAction={{ content: "Submit for review", loading: busy, onAction: submitNew }}
-        secondaryActions={[{ content: "Cancel", onAction: () => setShowNew(false) }]}
+        secondaryActions={[
+          { content: "Save as draft", onAction: saveDraftNew, disabled: busy },
+          { content: "Cancel", onAction: () => setShowNew(false) },
+        ]}
       >
         <Modal.Section>
           <BlockStack gap="400">
@@ -459,6 +527,31 @@ export default function TemplatesRoute() {
               maxLength={1024}
               showCharacterCount
             />
+            {newVars.length ? (
+              <BlockStack gap="200">
+                <Text as="span" variant="bodySm" tone="subdued">
+                  Example values — Meta reviews the template with these.
+                </Text>
+                {newVars.map((key) => (
+                  <InlineStack key={key} gap="300" blockAlign="center" wrap={false}>
+                    <div style={{ width: 130, flex: "0 0 auto" }}>
+                      <Text as="span" variant="bodyMd" tone="success">
+                        <code>{`{{${key}}}`}</code>
+                      </Text>
+                    </div>
+                    <div style={{ flex: 1 }}>
+                      <TextField
+                        label={`Example for ${key}`}
+                        labelHidden
+                        autoComplete="off"
+                        value={newValues[key] ?? sampleValueFor(key)}
+                        onChange={(v) => setNewValues((cur) => ({ ...cur, [key]: v }))}
+                      />
+                    </div>
+                  </InlineStack>
+                ))}
+              </BlockStack>
+            ) : null}
           </BlockStack>
         </Modal.Section>
       </Modal>

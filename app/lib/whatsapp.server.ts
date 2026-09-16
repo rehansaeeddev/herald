@@ -54,6 +54,12 @@ async function postMessage(secret: Secret, payload: object): Promise<SendResult>
  * `variables` are the positional body parameters ({{1}}, {{2}}, …) in order;
  * omit for a template with no variables (e.g. hello_world).
  */
+export type TemplateButtonParam = {
+  subType: string; // "copy_code" | "url" | "quick_reply"
+  index: string; // "0", "1", … matching the template's button order
+  parameters: unknown[];
+};
+
 export async function sendTemplateMessage(
   shop: string,
   {
@@ -61,25 +67,39 @@ export async function sendTemplateMessage(
     template = "hello_world",
     language = "en_US",
     variables = [],
-  }: { to: string; template?: string; language?: string; variables?: string[] },
+    buttons = [],
+  }: {
+    to: string;
+    template?: string;
+    language?: string;
+    variables?: string[];
+    buttons?: TemplateButtonParam[];
+  },
 ): Promise<SendResult> {
   const secret = await getConnectionSecret(shop);
   if (!secret) return { ok: false, error: "WhatsApp isn't connected for this store." };
-  const components = variables.length
-    ? [
-        {
-          type: "body",
-          parameters: variables.map((text) => ({ type: "text", text })),
-        },
-      ]
-    : undefined;
+  const components: Record<string, unknown>[] = [];
+  if (variables.length) {
+    components.push({
+      type: "body",
+      parameters: variables.map((text) => ({ type: "text", text })),
+    });
+  }
+  for (const b of buttons) {
+    components.push({
+      type: "button",
+      sub_type: b.subType,
+      index: b.index,
+      parameters: b.parameters,
+    });
+  }
   return postMessage(secret, {
     to: normalizeRecipient(to),
     type: "template",
     template: {
       name: template,
       language: { code: language },
-      ...(components ? { components } : {}),
+      ...(components.length ? { components } : {}),
     },
   });
 }

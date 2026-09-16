@@ -1,5 +1,6 @@
 import db from "../db.server";
 import { decryptSecret } from "./crypto.server";
+import type { Template as DbTemplate } from "@prisma/client";
 import {
   extractVariables,
   sampleValueFor,
@@ -131,6 +132,7 @@ function toTemplate(meta: MetaTemplate, index: number, total: number): Template 
 
   return {
     id: meta.name,
+    metaId: meta.id,
     name: meta.name,
     body,
     status: mapStatus(meta.status),
@@ -219,10 +221,31 @@ function toMetaButton(b: TemplateButton) {
     case "call":
       return { type: "PHONE_NUMBER", text, phone_number: b.value || "" };
     case "copy_code":
-      return { type: "COPY_CODE", text, example: [b.value || "SAVE10"] };
+      // COPY_CODE has a fixed label (no `text`) and a string coupon example.
+      return { type: "COPY_CODE", example: b.value || "SAVE10" };
     default:
       return { type: "QUICK_REPLY", text };
   }
+}
+
+/** BODY (+ example) / FOOTER / BUTTONS components from our template input. */
+function buildComponents(input: TemplateInput): Record<string, unknown>[] {
+  const { text, examples } = toPositionalBody(input.body, input.values ?? {});
+  const components: Record<string, unknown>[] = [
+    {
+      type: "BODY",
+      text,
+      ...(examples.length ? { example: { body_text: [examples] } } : {}),
+    },
+  ];
+  if (input.footer?.trim()) {
+    components.push({ type: "FOOTER", text: input.footer.trim() });
+  }
+  const metaButtons = (input.buttons ?? [])
+    .filter((b) => b.text.trim().length > 0 || b.type === "copy_code")
+    .map(toMetaButton);
+  if (metaButtons.length) components.push({ type: "BUTTONS", buttons: metaButtons });
+  return components;
 }
 
 export type TemplateInput = {
@@ -245,22 +268,6 @@ export async function createMetaTemplate(
   const creds = await getTemplateCredentials(shop);
   if (!creds) return { ok: false, error: "WhatsApp isn't connected for this store." };
 
-  const { text, examples } = toPositionalBody(input.body, input.values ?? {});
-  const components: Record<string, unknown>[] = [
-    {
-      type: "BODY",
-      text,
-      ...(examples.length ? { example: { body_text: [examples] } } : {}),
-    },
-  ];
-  if (input.footer?.trim()) {
-    components.push({ type: "FOOTER", text: input.footer.trim() });
-  }
-  const metaButtons = (input.buttons ?? [])
-    .filter((b) => b.text.trim().length > 0)
-    .map(toMetaButton);
-  if (metaButtons.length) components.push({ type: "BUTTONS", buttons: metaButtons });
-
   try {
     const res = await fetch(
       `https://graph.facebook.com/${GRAPH_VERSION}/${creds.wabaId}/message_templates`,
@@ -274,7 +281,7 @@ export async function createMetaTemplate(
           name: input.name.trim(),
           language: toLanguageCode(input.language),
           category: input.category.toUpperCase(),
-          components,
+          components: buildComponents(input),
         }),
       },
     );
@@ -285,6 +292,110 @@ export async function createMetaTemplate(
     console.error("[templates] create error", err);
     return { ok: false, error: "Couldn't reach Meta." };
   }
+}
+
+/**
+ * POST /{template-id} — edits an existing template (and resubmits it for review).
+ * Name and language can't change; category + components can.
+ */
+export async function editMetaTemplate(
+  shop: string,
+  metaId: string,
+  input: TemplateInput,
+): Promise<WriteResult> {
+  const creds = await getTemplateCredentials(shop);
+  if (!creds) return { ok: false, error: "WhatsApp isn't connected for this store." };
+  try {
+    const res = await fetch(`https://graph.facebook.com/${GRAPH_VERSION}/${metaId}`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${creds.token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        category: input.category.toUpperCase(),
+        components: buildComponents(input),
+      }),
+    });
+    const data = (await res.json()) as {
+      success?: boolean;
+      error?: { message?: string };
+    };
+    if (!res.ok) return { ok: false, error: data?.error?.message ?? "Update failed." };
+    return { ok: true };
+  } catch (err) {
+    console.error("[templates] edit error", err);
+    return { ok: false, error: "Couldn't reach Meta." };
+  }
+}
+
+// ---- Local drafts (stored in the Template table with status "draft") ------
+
+function draftToTemplate(d: DbTemplate): Template {
+  const specs = (Array.isArray(d.buttons) ? d.buttons : []) as TemplateButton[];
+  const values = (d.variablesExample && typeof d.variablesExample === "object"
+    ? d.variablesExample
+    : {}) as Record<string, string>;
+  return {
+    id: d.id,
+    name: d.name,
+    body: d.body,
+    status: "draft",
+    category: (d.category as TemplateCategory) || "Marketing",
+    language: d.language || "English",
+    usedIn: null,
+    updatedLabel: "draft",
+    // Drafts sort above synced templates (which use small index ranks).
+    updatedRank: Math.floor(d.updatedAt.getTime() / 1000),
+    footer: d.footer || undefined,
+    buttons: specs.length ? specs.map((b) => b.text) : undefined,
+    buttonSpecs: specs.length ? specs : undefined,
+    sampleValues: Object.keys(values).length ? values : undefined,
+  };
+}
+
+export async function listDrafts(shop: string): Promise<Template[]> {
+  const rows = await db.template.findMany({
+    where: { shop, status: "draft" },
+    orderBy: { updatedAt: "desc" },
+  });
+  return rows.map(draftToTemplate);
+}
+
+export async function getDraft(shop: string, id: string): Promise<Template | null> {
+  const d = await db.template.findFirst({ where: { shop, id, status: "draft" } });
+  return d ? draftToTemplate(d) : null;
+}
+
+export type DraftInput = TemplateInput & { id?: string };
+
+export async function saveDraft(shop: string, input: DraftInput): Promise<WriteResult> {
+  const data = {
+    name: input.name.trim(),
+    category: input.category,
+    language: input.language,
+    body: input.body,
+    footer: input.footer ?? null,
+    status: "draft",
+    buttons: (input.buttons ?? []) as object,
+    variablesExample: (input.values ?? {}) as object,
+  };
+  try {
+    if (input.id) {
+      const updated = await db.template.update({ where: { id: input.id }, data });
+      return { ok: true, id: updated.id };
+    }
+    const created = await db.template.create({ data: { shop, ...data } });
+    return { ok: true, id: created.id };
+  } catch (err) {
+    console.error("[templates] saveDraft error", err);
+    return { ok: false, error: "Couldn't save the draft. Is the name already used?" };
+  }
+}
+
+export async function deleteDraft(shop: string, id: string): Promise<WriteResult> {
+  await db.template.deleteMany({ where: { shop, id, status: "draft" } });
+  return { ok: true };
 }
 
 /** DELETE /{waba-id}/message_templates?name= — removes every language of a template. */
