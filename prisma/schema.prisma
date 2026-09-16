@@ -5,14 +5,14 @@ generator client {
   provider = "prisma-client-js"
 }
 
-// SQLite for local dev. For production multi-tenant use, switch the provider to
-// "postgresql" — at which point the String enum fields below can become real
-// Prisma enums and the Json fields stay as-is. SQLite does not support Prisma
-// enums or scalar lists, so enum-like values are Strings (allowed values are
-// documented in comments) and lists/structured config use Json.
+// MySQL for multi-tenant scale. Enum-like values stay Strings (allowed values
+// documented in comments) and structured/list data uses Json (MySQL 5.7.8+
+// supports JSON columns). Long-text fields are marked @db.Text so they aren't
+// truncated to Prisma's default VARCHAR(191). DATABASE_URL lives in .env, e.g.
+// mysql://user:password@host:3306/herald — never commit it.
 datasource db {
-  provider = "sqlite"
-  url      = "file:dev.sqlite"
+  provider = "mysql"
+  url      = env("DATABASE_URL")
 }
 
 // ---------------------------------------------------------------------------
@@ -23,9 +23,9 @@ model Session {
   shop                String
   state               String
   isOnline            Boolean   @default(false)
-  scope               String?
+  scope               String?   @db.Text
   expires             DateTime?
-  accessToken         String
+  accessToken         String    @db.Text
   userId              BigInt?
   firstName           String?
   lastName            String?
@@ -34,7 +34,7 @@ model Session {
   locale              String?
   collaborator        Boolean?  @default(false)
   emailVerified       Boolean?  @default(false)
-  refreshToken        String?
+  refreshToken        String?   @db.Text
   refreshTokenExpires DateTime?
 }
 
@@ -54,9 +54,9 @@ model WhatsAppConnection {
   displayName           String?
   businessCategory      String?
   timezone              String?
-  businessDescription   String?
+  businessDescription   String?   @db.Text
   // Encrypted at the application layer before it ever reaches the DB.
-  accessTokenEncrypted  String?
+  accessTokenEncrypted  String?   @db.Text
   // 60-day token from Embedded Signup; a background job refreshes before this.
   tokenExpiresAt        DateTime?
   webhookVerifyToken    String?
@@ -117,7 +117,7 @@ model Conversation {
   status             String    @default("open")
   assignedToId       String?
   unread             Boolean   @default(false)
-  lastMessagePreview String?
+  lastMessagePreview String?   @db.Text
   lastMessageAt      DateTime?
   // End of the 24-hour customer-service window (free-form replies allowed).
   windowExpiresAt    DateTime?
@@ -146,11 +146,11 @@ model Message {
   fromBot        Boolean      @default(false)
   // "text" | "template" | "image" | "document" | "audio" | "interactive"
   type           String       @default("text")
-  body           String?
+  body           String?      @db.Text
   templateName   String?
   // "sent" | "delivered" | "read" | "failed" | "received"
   status         String       @default("sent")
-  errorReason    String?
+  errorReason    String?      @db.Text
   sentByUserId   String?
   timestamp      DateTime     @default(now())
 
@@ -195,7 +195,7 @@ model AutomationStep {
   templateName String?
   // Minutes to wait after the previous step (or after trigger for step 1).
   delayMinutes Int        @default(0)
-  body         String?
+  body         String?    @db.Text
   createdAt    DateTime   @default(now())
 
   @@index([automationId])
@@ -213,12 +213,12 @@ model Template {
   language         String    @default("en")
   // "approved" | "pending" | "rejected" | "paused"
   status           String    @default("pending")
-  body             String
-  footer           String?
+  body             String    @db.Text
+  footer           String?   @db.Text
   buttons          Json? // string[]
   variablesExample Json? // string[] sample values for preview
   metaTemplateId   String?
-  rejectionReason  String?
+  rejectionReason  String?   @db.Text
   sendsCount       Int       @default(0)
   lastUsedAt       DateTime?
   createdAt        DateTime  @default(now())
@@ -301,7 +301,7 @@ model ActivityEvent {
   category  String
   // "success" | "info" | "attention" | "critical"
   tone      String   @default("info")
-  text      String
+  text      String   @db.Text
   meta      Json?
   createdAt DateTime @default(now())
 
@@ -323,7 +323,7 @@ model ChatbotConfig {
   language       String   @default("en")
   // "sales" | "support" | "hybrid"
   role           String   @default("hybrid")
-  systemPrompt   String?
+  systemPrompt   String?  @db.Text
   // Which customer data the bot may read: string[] of "orders"|"shipping"|"returns"
   dataAccess     Json?
   escalateOnAsk  Boolean  @default(true)
