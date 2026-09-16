@@ -61,33 +61,17 @@ function isCodOrder(p: Json): boolean {
 export async function upsertCheckoutFromWebhook(shop: string, payload: Json) {
   const checkoutId = String(payload?.id ?? payload?.token ?? "");
   if (!checkoutId) return;
-
   const phone = pickPhone(payload);
-  const completedAt = payload?.completed_at ? new Date(payload.completed_at) : null;
-  const abandonedAt = new Date(
-    payload?.updated_at || payload?.created_at || Date.now(),
-  );
-
-  const data = {
-    shop,
+  await saveCheckout(shop, {
     checkoutId,
     customerName: pickName(payload),
     phone,
-    waId: phone ? normalizeWaId(phone) : null,
     email: payload?.email ?? null,
     lineItems: pickLineItems(payload),
     totalCents: toCents(payload?.total_price),
     currency: payload?.currency ?? payload?.presentment_currency ?? null,
-    abandonedAt,
-    // A completed checkout converted → recovered; otherwise it's still open.
-    status: completedAt ? "recovered" : "open",
-    recoveredAt: completedAt,
-  };
-
-  await db.checkout.upsert({
-    where: { shop_checkoutId: { shop, checkoutId } },
-    update: data,
-    create: data,
+    abandonedAt: new Date(payload?.updated_at || payload?.created_at || Date.now()),
+    completedAt: payload?.completed_at ? new Date(payload.completed_at) : null,
   });
 }
 
@@ -95,21 +79,17 @@ export async function upsertCheckoutFromWebhook(shop: string, payload: Json) {
 export async function upsertOrderFromWebhook(shop: string, payload: Json) {
   const orderId = String(payload?.id ?? "");
   if (!orderId) return;
-
   const phone = pickPhone(payload);
   const checkoutId = payload?.checkout_id
     ? String(payload.checkout_id)
     : payload?.checkout_token
       ? String(payload.checkout_token)
       : null;
-
-  const data = {
-    shop,
+  await saveOrder(shop, {
     orderId,
     orderNumber: payload?.name ?? (payload?.order_number ? `#${payload.order_number}` : null),
     customerName: pickName(payload),
     phone,
-    waId: phone ? normalizeWaId(phone) : null,
     email: payload?.email ?? null,
     lineItems: pickLineItems(payload),
     totalCents: toCents(payload?.total_price),
@@ -119,21 +99,234 @@ export async function upsertOrderFromWebhook(shop: string, payload: Json) {
     isCod: isCodOrder(payload),
     checkoutId,
     processedAt: payload?.processed_at ? new Date(payload.processed_at) : new Date(),
-  };
+  });
+}
+/* eslint-enable @typescript-eslint/no-explicit-any */
 
-  await db.shopOrder.upsert({
-    where: { shop_orderId: { shop, orderId } },
+// ---- shared DB writers (used by both webhook and backfill paths) -----------
+
+type CheckoutInput = {
+  checkoutId: string;
+  customerName: string | null;
+  phone: string | null;
+  email: string | null;
+  lineItems: { title: string; quantity: number }[];
+  totalCents: number;
+  currency: string | null;
+  abandonedAt: Date;
+  completedAt: Date | null;
+};
+
+async function saveCheckout(shop: string, input: CheckoutInput) {
+  const data = {
+    shop,
+    checkoutId: input.checkoutId,
+    customerName: input.customerName,
+    phone: input.phone,
+    waId: input.phone ? normalizeWaId(input.phone) : null,
+    email: input.email,
+    lineItems: input.lineItems,
+    totalCents: input.totalCents,
+    currency: input.currency,
+    abandonedAt: input.abandonedAt,
+    // A completed checkout converted → recovered; otherwise it's still open.
+    status: input.completedAt ? "recovered" : "open",
+    recoveredAt: input.completedAt,
+  };
+  await db.checkout.upsert({
+    where: { shop_checkoutId: { shop, checkoutId: input.checkoutId } },
     update: data,
     create: data,
   });
+}
 
+type OrderInput = {
+  orderId: string;
+  orderNumber: string | null;
+  customerName: string | null;
+  phone: string | null;
+  email: string | null;
+  lineItems: { title: string; quantity: number }[];
+  totalCents: number;
+  currency: string | null;
+  financialStatus: string | null;
+  fulfillmentStatus: string | null;
+  isCod: boolean;
+  checkoutId: string | null;
+  processedAt: Date | null;
+};
+
+async function saveOrder(shop: string, input: OrderInput) {
+  const data = {
+    shop,
+    orderId: input.orderId,
+    orderNumber: input.orderNumber,
+    customerName: input.customerName,
+    phone: input.phone,
+    waId: input.phone ? normalizeWaId(input.phone) : null,
+    email: input.email,
+    lineItems: input.lineItems,
+    totalCents: input.totalCents,
+    currency: input.currency,
+    financialStatus: input.financialStatus,
+    fulfillmentStatus: input.fulfillmentStatus,
+    isCod: input.isCod,
+    checkoutId: input.checkoutId,
+    processedAt: input.processedAt,
+  };
+  await db.shopOrder.upsert({
+    where: { shop_orderId: { shop, orderId: input.orderId } },
+    update: data,
+    create: data,
+  });
   // Recovery attribution: if this order came from a tracked checkout, mark it.
-  if (checkoutId) {
+  if (input.checkoutId) {
     await db.checkout.updateMany({
-      where: { shop, checkoutId, status: "open" },
-      data: { status: "recovered", recoveredAt: new Date(), recoveredOrderId: orderId },
+      where: { shop, checkoutId: input.checkoutId, status: "open" },
+      data: { status: "recovered", recoveredAt: new Date(), recoveredOrderId: input.orderId },
     });
   }
+}
+
+// ---- backfill (one-time pull from the Admin GraphQL API) -------------------
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+type AdminClient = { graphql: (query: string) => Promise<Response> };
+
+/** "gid://shopify/Order/12345" → "12345" (matches the numeric webhook id). */
+function gidToId(gid: string): string {
+  return String(gid ?? "").split("/").pop() ?? "";
+}
+
+function moneyToCents(set: any): number {
+  const amount = parseFloat(set?.shopMoney?.amount ?? "0");
+  return Number.isFinite(amount) ? Math.round(amount * 100) : 0;
+}
+
+function gqlLineItems(conn: any): { title: string; quantity: number }[] {
+  const edges = conn?.edges ?? [];
+  return edges.map((e: any) => ({
+    title: String(e?.node?.title ?? "Item"),
+    quantity: Number(e?.node?.quantity ?? 1),
+  }));
+}
+
+function gqlName(customer: any, address: any): string | null {
+  const first = customer?.firstName || address?.firstName || "";
+  const last = customer?.lastName || address?.lastName || "";
+  const name = `${first} ${last}`.trim();
+  return name || null;
+}
+
+const ORDERS_QUERY = `
+  query HeraldBackfillOrders {
+    orders(first: 100, sortKey: PROCESSED_AT, reverse: true) {
+      edges { node {
+        id
+        name
+        email
+        phone
+        processedAt
+        displayFinancialStatus
+        displayFulfillmentStatus
+        paymentGatewayNames
+        totalPriceSet { shopMoney { amount currencyCode } }
+        customer { firstName lastName phone }
+        shippingAddress { phone firstName lastName }
+        lineItems(first: 20) { edges { node { title quantity } } }
+      } }
+    }
+  }`;
+
+const ABANDONED_QUERY = `
+  query HeraldBackfillAbandoned {
+    abandonedCheckouts(first: 100, sortKey: CREATED_AT, reverse: true) {
+      edges { node {
+        id
+        createdAt
+        updatedAt
+        completedAt
+        totalPriceSet { shopMoney { amount currencyCode } }
+        customer { firstName lastName phone email }
+        billingAddress { phone firstName lastName }
+        lineItems(first: 20) { edges { node { title quantity } } }
+      } }
+    }
+  }`;
+
+/**
+ * One-time pull of recent orders + abandoned checkouts from the Admin API into
+ * our DB, so the page shows existing data without waiting for new webhook
+ * events. Idempotent — upserts by Shopify id, so re-running just refreshes.
+ */
+export async function backfillFromShopify(
+  shop: string,
+  admin: AdminClient,
+): Promise<{ orders: number; checkouts: number; error?: string }> {
+  let orders = 0;
+  let checkouts = 0;
+  const gqlErrors: string[] = [];
+  try {
+    const oRes = await admin.graphql(ORDERS_QUERY);
+    const oJson: any = await oRes.json();
+    if (oJson?.errors?.length) {
+      gqlErrors.push(...oJson.errors.map((e: any) => e.message));
+    }
+    for (const edge of oJson?.data?.orders?.edges ?? []) {
+      const n = edge.node;
+      const phone = n?.phone || n?.customer?.phone || n?.shippingAddress?.phone || null;
+      const gateways: string[] = n?.paymentGatewayNames ?? [];
+      const isCod = gateways.some((g) => /cash on delivery|\bcod\b/i.test(g));
+      await saveOrder(shop, {
+        orderId: gidToId(n.id),
+        orderNumber: n?.name ?? null,
+        customerName: gqlName(n?.customer, n?.shippingAddress),
+        phone,
+        email: n?.email ?? null,
+        lineItems: gqlLineItems(n?.lineItems),
+        totalCents: moneyToCents(n?.totalPriceSet),
+        currency: n?.totalPriceSet?.shopMoney?.currencyCode ?? null,
+        financialStatus: n?.displayFinancialStatus ?? null,
+        fulfillmentStatus: n?.displayFulfillmentStatus ?? null,
+        isCod,
+        checkoutId: null, // GraphQL orders don't expose the checkout id here
+        processedAt: n?.processedAt ? new Date(n.processedAt) : null,
+      });
+      orders++;
+    }
+
+    const cRes = await admin.graphql(ABANDONED_QUERY);
+    const cJson: any = await cRes.json();
+    if (cJson?.errors?.length) {
+      gqlErrors.push(...cJson.errors.map((e: any) => e.message));
+    }
+    for (const edge of cJson?.data?.abandonedCheckouts?.edges ?? []) {
+      const n = edge.node;
+      const phone = n?.customer?.phone || n?.billingAddress?.phone || null;
+      await saveCheckout(shop, {
+        checkoutId: gidToId(n.id),
+        customerName: gqlName(n?.customer, n?.billingAddress),
+        phone,
+        email: n?.customer?.email ?? null,
+        lineItems: gqlLineItems(n?.lineItems),
+        totalCents: moneyToCents(n?.totalPriceSet),
+        currency: n?.totalPriceSet?.shopMoney?.currencyCode ?? null,
+        abandonedAt: new Date(n?.updatedAt || n?.createdAt || Date.now()),
+        completedAt: n?.completedAt ? new Date(n.completedAt) : null,
+      });
+      checkouts++;
+    }
+  } catch (err) {
+    console.error("[backfill] failed", err);
+    return { orders, checkouts, error: (err as Error).message };
+  }
+  // Surface GraphQL field/permission errors only when nothing was ingested —
+  // otherwise a partial success is fine and we report the counts.
+  if (gqlErrors.length && orders === 0 && checkouts === 0) {
+    console.error("[backfill] GraphQL errors", gqlErrors);
+    return { orders, checkouts, error: gqlErrors[0] };
+  }
+  return { orders, checkouts };
 }
 /* eslint-enable @typescript-eslint/no-explicit-any */
 

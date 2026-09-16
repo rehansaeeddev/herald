@@ -1,5 +1,5 @@
-import type { LoaderFunctionArgs } from "react-router";
-import { useLoaderData } from "react-router";
+import type { ActionFunctionArgs, LoaderFunctionArgs } from "react-router";
+import { useFetcher, useLoaderData } from "react-router";
 import {
   Badge,
   BlockStack,
@@ -16,10 +16,12 @@ import {
   Tooltip,
   useSetIndexFiltersMode,
 } from "@shopify/polaris";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { authenticate } from "../shopify.server";
+import { useAppToast } from "../hooks/useAppToast";
 import {
+  backfillFromShopify,
   getCartMetrics,
   listAbandonedCheckouts,
   listCodOrders,
@@ -40,6 +42,18 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   return { abandoned, orders, cod, metrics };
 };
 
+export const action = async ({ request }: ActionFunctionArgs) => {
+  const { admin, session } = await authenticate.admin(request);
+  const form = await request.formData();
+  if (String(form.get("intent")) === "backfill") {
+    const result = await backfillFromShopify(session.shop, admin);
+    return result.error
+      ? { ok: false, error: result.error }
+      : { ok: true, ...result };
+  }
+  return { ok: false, error: "Unknown action." };
+};
+
 function formatMoney(cents: number, currency: string | null): string {
   const amount = cents / 100;
   if (currency) {
@@ -54,8 +68,24 @@ function formatMoney(cents: number, currency: string | null): string {
 
 export default function CartsRoute() {
   const { abandoned, orders, cod, metrics } = useLoaderData<typeof loader>();
+  const toast = useAppToast();
   const [tab, setTab] = useState(0);
   const { mode, setMode } = useSetIndexFiltersMode();
+
+  const backfill = useFetcher<{ ok: boolean; orders?: number; checkouts?: number; error?: string }>();
+  const syncing = backfill.state !== "idle";
+  useEffect(() => {
+    if (backfill.state === "idle" && backfill.data) {
+      if (backfill.data.ok) {
+        toast.success(
+          `Synced ${backfill.data.orders ?? 0} orders and ${backfill.data.checkouts ?? 0} checkouts.`,
+        );
+      } else {
+        toast.error(backfill.data.error ?? "Sync failed.");
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [backfill.state, backfill.data]);
 
   const tabs = [
     { id: "abandoned", content: `Abandoned checkouts ${abandoned.length}` },
@@ -67,6 +97,11 @@ export default function CartsRoute() {
     <Page
       title="Carts & orders"
       subtitle="Recover abandoned checkouts and confirm orders over WhatsApp."
+      primaryAction={{
+        content: "Sync from Shopify",
+        loading: syncing,
+        onAction: () => backfill.submit({ intent: "backfill" }, { method: "POST" }),
+      }}
       secondaryActions={[{ content: "Automations", url: "/app/automations" }]}
     >
       <BlockStack gap="400">
