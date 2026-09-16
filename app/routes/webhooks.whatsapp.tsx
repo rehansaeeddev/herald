@@ -6,6 +6,7 @@ import {
   resolveShopByPhoneNumberId,
   updateMessageStatus,
 } from "../lib/conversation.server";
+import { applyCodReply } from "../lib/orders.server";
 
 /**
  * Verifies Meta's X-Hub-Signature-256 over the raw request body using the app
@@ -86,15 +87,18 @@ export const action = async ({ request }: ActionFunctionArgs) => {
         }
 
         for (const m of value.messages ?? []) {
+          const text = extractText(m);
           await recordInbound(shop, {
             waId: m.from,
             name: names[m.from] || null,
-            text: extractText(m),
+            text,
             waMessageId: m.id,
             type: m.type,
           });
           // Best-effort: match to a Shopify customer for name + order context.
           await enrichContactFromShopify(shop, m.from);
+          // COD confirmation: a "yes/no" reply resolves a pending COD order.
+          await applyCodReply(shop, m.from, text);
         }
 
         for (const s of value.statuses ?? []) {

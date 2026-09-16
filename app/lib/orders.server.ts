@@ -460,6 +460,46 @@ export async function getCheckout(shop: string, id: string) {
   return db.checkout.findFirst({ where: { shop, id } });
 }
 
+/** A single order (for sending a COD confirmation request). */
+export async function getShopOrder(shop: string, id: string) {
+  return db.shopOrder.findFirst({ where: { shop, id } });
+}
+
+/** Mark a COD order as awaiting the customer's reply. */
+export async function markCodPending(shop: string, id: string) {
+  await db.shopOrder.updateMany({ where: { shop, id }, data: { codStatus: "pending" } });
+}
+
+const COD_CONFIRM_RE = /\b(confirm(ed)?|yes|yep|yeah|ok(ay)?|haan?|ji|sahi|correct|👍|✅)\b/i;
+const COD_DECLINE_RE = /\b(cancel|no|nope|nahi+|stop|don'?t|reject)\b/i;
+
+/**
+ * Interpret an inbound reply as a COD confirmation/decline for that contact's
+ * most recent pending COD order. Returns the new status, or null if the text
+ * isn't a yes/no or there's no pending COD order for this number.
+ */
+export async function applyCodReply(
+  shop: string,
+  waId: string,
+  text: string | null,
+): Promise<"confirmed" | "declined" | null> {
+  if (!text) return null;
+  const confirm = COD_CONFIRM_RE.test(text);
+  const decline = COD_DECLINE_RE.test(text);
+  if (!confirm && !decline) return null;
+
+  const order = await db.shopOrder.findFirst({
+    where: { shop, waId, isCod: true, codStatus: "pending" },
+    orderBy: { processedAt: "desc" },
+  });
+  if (!order) return null;
+
+  // Decline wins if both keywords appear (safer default).
+  const status = decline ? "declined" : "confirmed";
+  await db.shopOrder.updateMany({ where: { shop, id: order.id }, data: { codStatus: status } });
+  return status;
+}
+
 /** Stamp a checkout as contacted (after a recovery send). */
 export async function markCheckoutContacted(shop: string, id: string) {
   await db.checkout.updateMany({ where: { shop, id }, data: { contactedAt: new Date() } });

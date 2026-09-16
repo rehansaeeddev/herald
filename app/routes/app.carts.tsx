@@ -33,10 +33,12 @@ import {
   backfillFromShopify,
   getCartMetrics,
   getCheckout,
+  getShopOrder,
   listAbandonedCheckouts,
   listCodOrders,
   listOrders,
   markCheckoutContacted,
+  markCodPending,
 } from "../lib/orders.server";
 
 const EMPTY_ILLUSTRATION = "/empty-state.svg";
@@ -131,6 +133,43 @@ export const action = async ({ request }: ActionFunctionArgs) => {
     return { ok: result.ok, error: result.ok ? undefined : result.error };
   }
 
+  // COD confirmation request: send a template to the order's customer and mark
+  // the order pending — the customer's reply resolves it (webhook applyCodReply).
+  if (intent === "cod_confirm") {
+    const orderId = String(form.get("orderId") ?? "");
+    const template = String(form.get("template") ?? "");
+    const language = String(form.get("language") ?? "en_US");
+    let variables: string[] = [];
+    try {
+      variables = JSON.parse(String(form.get("variables") ?? "[]"));
+    } catch {
+      variables = [];
+    }
+    const order = await getShopOrder(shop, orderId);
+    if (!order?.waId) return { ok: false, error: "This order has no usable phone number." };
+    if (!template) return { ok: false, error: "Pick a template to send." };
+
+    const conversationId = await startConversation(shop, {
+      waId: order.waId,
+      name: order.customerName,
+      phone: order.phone,
+    });
+    const result = await sendTemplateMessage(shop, {
+      to: order.waId,
+      template,
+      language,
+      variables,
+    });
+    await recordOutbound(shop, conversationId, {
+      type: "template",
+      templateName: template,
+      waMessageId: result.ok ? result.messageId : null,
+      status: result.ok ? "sent" : "failed",
+    });
+    if (result.ok) await markCodPending(shop, orderId);
+    return { ok: result.ok, error: result.ok ? undefined : result.error };
+  }
+
   return { ok: false, error: "Unknown action." };
 };
 
@@ -147,12 +186,14 @@ function formatMoney(cents: number, currency: string | null): string {
 }
 
 type AbandonedRow = Awaited<ReturnType<typeof listAbandonedCheckouts>>[number];
+type OrderRow = Awaited<ReturnType<typeof listOrders>>[number];
+type SendTarget = { id: string; name: string; subtitle: string; kind: "recovery" | "cod" };
 
 export default function CartsRoute() {
   const { abandoned, orders, cod, metrics, templates, templatesError } = useLoaderData<typeof loader>();
   const toast = useAppToast();
   const [tab, setTab] = useState(0);
-  const [messaging, setMessaging] = useState<AbandonedRow | null>(null);
+  const [sendTarget, setSendTarget] = useState<SendTarget | null>(null);
   const { mode, setMode } = useSetIndexFiltersMode();
 
   const abandonedPager = usePagination(abandoned, 10, "abandoned");
@@ -235,7 +276,17 @@ export default function CartsRoute() {
 
           {tab === 0 ? (
             <>
-              <AbandonedTable rows={abandonedPager.pageItems} onMessage={setMessaging} />
+              <AbandonedTable
+                rows={abandonedPager.pageItems}
+                onMessage={(c) =>
+                  setSendTarget({
+                    id: c.id,
+                    name: c.customerName,
+                    subtitle: `${c.phone ?? ""} · ${c.items}`,
+                    kind: "recovery",
+                  })
+                }
+              />
               <TablePagination
                 pageSize={abandonedPager.pageSize}
                 onPageSize={abandonedPager.setPageSize}
@@ -263,7 +314,18 @@ export default function CartsRoute() {
             </>
           ) : (
             <>
-              <OrdersTable rows={codPager.pageItems} cod />
+              <OrdersTable
+                rows={codPager.pageItems}
+                cod
+                onConfirm={(o) =>
+                  setSendTarget({
+                    id: o.id,
+                    name: o.customerName,
+                    subtitle: `${o.phone ?? ""} · ${o.orderNumber}`,
+                    kind: "cod",
+                  })
+                }
+              />
               <TablePagination
                 pageSize={codPager.pageSize}
                 onPageSize={codPager.setPageSize}
@@ -279,23 +341,23 @@ export default function CartsRoute() {
         </Card>
       </BlockStack>
 
-      <SendRecoveryModal
-        checkout={messaging}
+      <SendTemplateModal
+        target={sendTarget}
         templates={templates}
         templatesError={templatesError}
-        onClose={() => setMessaging(null)}
+        onClose={() => setSendTarget(null)}
       />
     </Page>
   );
 }
 
-function SendRecoveryModal({
-  checkout,
+function SendTemplateModal({
+  target,
   templates,
   templatesError,
   onClose,
 }: {
-  checkout: AbandonedRow | null;
+  target: SendTarget | null;
   templates: { name: string; language: string; variables: string[]; sampleValues: Record<string, string> }[];
   templatesError: string | null;
   onClose: () => void;
@@ -306,19 +368,19 @@ function SendRecoveryModal({
   const [templateName, setTemplateName] = useState("");
   const [values, setValues] = useState<Record<string, string>>({});
 
+  const isCod = target?.kind === "cod";
   const selected = useMemo(
     () => templates.find((t) => t.name === templateName) ?? null,
     [templates, templateName],
   );
 
-  // Reset the picker each time the modal opens for a new checkout.
+  // Reset the picker each time the modal opens for a new target.
   useEffect(() => {
-    if (checkout) {
-      const first = templates[0]?.name ?? "";
-      setTemplateName(first);
+    if (target) {
+      setTemplateName(templates[0]?.name ?? "");
       setValues({});
     }
-  }, [checkout, templates]);
+  }, [target, templates]);
 
   // Prefill variable inputs from the template's sample values.
   useEffect(() => {
@@ -332,7 +394,7 @@ function SendRecoveryModal({
   useEffect(() => {
     if (fetcher.state === "idle" && fetcher.data) {
       if (fetcher.data.ok) {
-        toast.success("Recovery message sent.");
+        toast.success(isCod ? "Confirmation request sent." : "Recovery message sent.");
         onClose();
       } else {
         toast.error(fetcher.data.error ?? "Send failed.");
@@ -342,12 +404,12 @@ function SendRecoveryModal({
   }, [fetcher.state, fetcher.data]);
 
   const send = () => {
-    if (!checkout || !selected) return;
+    if (!target || !selected) return;
     const orderedValues = selected.variables.map((v) => values[v] ?? "");
     fetcher.submit(
       {
-        intent: "send_recovery",
-        checkoutId: checkout.id,
+        intent: isCod ? "cod_confirm" : "send_recovery",
+        ...(isCod ? { orderId: target.id } : { checkoutId: target.id }),
         template: selected.name,
         language: selected.language,
         variables: JSON.stringify(orderedValues),
@@ -360,31 +422,30 @@ function SendRecoveryModal({
 
   return (
     <Modal
-      open={checkout !== null}
+      open={target !== null}
       onClose={onClose}
-      title="Send recovery message"
+      title={isCod ? "Request COD confirmation" : "Send recovery message"}
       primaryAction={{
-        content: "Send",
+        content: isCod ? "Send request" : "Send",
         onAction: send,
         loading: sending,
         disabled: noTemplates || !selected,
       }}
       secondaryActions={[{ content: "Cancel", onAction: onClose }]}
     >
-      {checkout ? (
+      {target ? (
         <Modal.Section>
           <BlockStack gap="400">
             <BlockStack gap="100">
-              <Text as="span" variant="bodyMd" fontWeight="semibold">{checkout.customerName}</Text>
-              <Text as="span" tone="subdued" variant="bodySm">
-                {checkout.phone} · {checkout.items} · {formatMoney(checkout.totalCents, checkout.currency)}
-              </Text>
+              <Text as="span" variant="bodyMd" fontWeight="semibold">{target.name}</Text>
+              <Text as="span" tone="subdued" variant="bodySm">{target.subtitle}</Text>
             </BlockStack>
 
-            <Banner tone="warning">
+            <Banner tone={isCod ? "info" : "warning"}>
               <p>
-                Only message customers who expect to hear from you on WhatsApp.
-                This goes out as an approved template.
+                {isCod
+                  ? "Sends a confirmation template; the customer's yes/no reply updates the order automatically."
+                  : "Only message customers who expect to hear from you on WhatsApp. This goes out as an approved template."}
               </p>
             </Banner>
 
@@ -528,9 +589,11 @@ function AbandonedTable({
 function OrdersTable({
   rows,
   cod,
+  onConfirm,
 }: {
-  rows: Awaited<ReturnType<typeof listOrders>>;
+  rows: OrderRow[];
   cod: boolean;
+  onConfirm?: (order: OrderRow) => void;
 }) {
   if (rows.length === 0) {
     return (
@@ -560,6 +623,7 @@ function OrdersTable({
         { title: "Fulfillment" },
         { title: "Value", alignment: "end" },
         { title: "Processed" },
+        ...(cod ? [{ title: "" }] : []),
       ]}
     >
       {rows.map((o, i) => (
@@ -591,6 +655,17 @@ function OrdersTable({
           <IndexTable.Cell>
             <Text as="span" tone="subdued" variant="bodyMd">{o.processed}</Text>
           </IndexTable.Cell>
+          {cod ? (
+            <IndexTable.Cell>
+              <Button
+                size="slim"
+                disabled={!o.phone || o.codStatus === "confirmed"}
+                onClick={() => onConfirm?.(o)}
+              >
+                {o.codStatus === "pending" ? "Resend" : "Request confirmation"}
+              </Button>
+            </IndexTable.Cell>
+          ) : null}
         </IndexTable.Row>
       ))}
     </IndexTable>
