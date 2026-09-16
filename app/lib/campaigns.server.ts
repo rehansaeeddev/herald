@@ -1,4 +1,6 @@
 import db from "../db.server";
+import { recordOutbound, startConversation } from "./conversation.server";
+import { sendTemplateMessage } from "./whatsapp.server";
 
 /**
  * Read/write helpers for the Campaigns page (one-off broadcasts to a segment).
@@ -87,4 +89,85 @@ export async function createCampaign(shop: string, input: { name: string }) {
   return db.campaign.create({
     data: { shop, name: input.name, status: "draft" },
   });
+}
+
+/** How many contacts a broadcast would actually reach (opted-in only). */
+export async function countSubscribed(shop: string): Promise<number> {
+  return db.contact.count({ where: { shop, consentStatus: "subscribed" } });
+}
+
+// Safety cap for a single synchronous broadcast. Larger lists need a background
+// queue (Meta throughput limits + request timeouts) — that's a later build.
+const MAX_BROADCAST = 200;
+
+export type SendCampaignResult = {
+  ok: boolean;
+  sent: number;
+  failed: number;
+  total: number;
+  capped: boolean;
+  error?: string;
+};
+
+/**
+ * Send a campaign now: broadcast an approved template to opted-in contacts only.
+ * Consent is enforced by the query (never sends to non-subscribed). Each send is
+ * recorded as a conversation/message so it shows in the Inbox. Sent
+ * sequentially — fine for the capped list size; large lists need a queue.
+ */
+export async function sendCampaign(
+  shop: string,
+  input: { campaignId: string; template: string; language: string; variables: string[] },
+): Promise<SendCampaignResult> {
+  if (!input.template) {
+    return { ok: false, sent: 0, failed: 0, total: 0, capped: false, error: "Pick a template." };
+  }
+  const contacts = await db.contact.findMany({
+    where: { shop, consentStatus: "subscribed" },
+    take: MAX_BROADCAST + 1,
+  });
+  const capped = contacts.length > MAX_BROADCAST;
+  const batch = capped ? contacts.slice(0, MAX_BROADCAST) : contacts;
+
+  await db.campaign.updateMany({
+    where: { shop, id: input.campaignId },
+    data: { status: "sending" },
+  });
+
+  let sent = 0;
+  let failed = 0;
+  for (const c of batch) {
+    if (!c.waId) continue;
+    const conversationId = await startConversation(shop, {
+      waId: c.waId,
+      name: c.name,
+      phone: c.phone,
+    });
+    const res = await sendTemplateMessage(shop, {
+      to: c.waId,
+      template: input.template,
+      language: input.language,
+      variables: input.variables,
+    });
+    await recordOutbound(shop, conversationId, {
+      type: "template",
+      templateName: input.template,
+      waMessageId: res.ok ? res.messageId : null,
+      status: res.ok ? "sent" : "failed",
+    });
+    if (res.ok) sent++;
+    else failed++;
+  }
+
+  await db.campaign.updateMany({
+    where: { shop, id: input.campaignId },
+    data: {
+      status: sent > 0 ? "sent" : "failed",
+      templateName: input.template,
+      sentCount: sent,
+      sentAt: new Date(),
+    },
+  });
+
+  return { ok: sent > 0, sent, failed, total: batch.length, capped };
 }

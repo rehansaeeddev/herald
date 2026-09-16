@@ -2,6 +2,7 @@ import type { ActionFunctionArgs, LoaderFunctionArgs } from "react-router";
 import { useFetcher, useLoaderData } from "react-router";
 import {
   Badge,
+  Banner,
   BlockStack,
   Box,
   Card,
@@ -11,6 +12,7 @@ import {
   InlineGrid,
   Modal,
   Page,
+  Select,
   Text,
   TextField,
   useSetIndexFiltersMode,
@@ -19,9 +21,13 @@ import { useEffect, useMemo, useState } from "react";
 
 import { authenticate } from "../shopify.server";
 import { useAppToast } from "../hooks/useAppToast";
+import { extractVariables } from "../lib/templates.data";
+import { fetchMetaTemplates } from "../lib/templates.server";
 import {
+  countSubscribed,
   createCampaign,
   listCampaigns,
+  sendCampaign,
   type CampaignRow,
 } from "../lib/campaigns.server";
 
@@ -29,19 +35,56 @@ const EMPTY_ILLUSTRATION = "/empty-state.svg";
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   const { session } = await authenticate.admin(request);
-  const { rows, metrics } = await listCampaigns(session.shop);
-  return { rows, metrics };
+  const shop = session.shop;
+  const [{ rows, metrics }, subscribedCount, templatesResult] = await Promise.all([
+    listCampaigns(shop),
+    countSubscribed(shop),
+    fetchMetaTemplates(shop).catch(() => ({ ok: false as const, error: "unreachable" })),
+  ]);
+  const templates = templatesResult.ok
+    ? templatesResult.templates
+        .filter((t) => t.status === "approved")
+        .filter((t) => !t.buttonSpecs || t.buttonSpecs.length === 0)
+        .map((t) => ({
+          name: t.name,
+          language: t.language,
+          variables: extractVariables(t.body),
+          sampleValues: t.sampleValues ?? {},
+        }))
+    : [];
+  const templatesError = templatesResult.ok
+    ? null
+    : `Couldn’t load templates from Meta: ${templatesResult.error}`;
+  return { rows, metrics, subscribedCount, templates, templatesError };
 };
 
 export const action = async ({ request }: ActionFunctionArgs) => {
   const { session } = await authenticate.admin(request);
+  const shop = session.shop;
   const form = await request.formData();
-  if (String(form.get("intent")) === "create") {
+  const intent = String(form.get("intent"));
+
+  if (intent === "create") {
     const name = String(form.get("name") ?? "").trim();
     if (!name) return { ok: false, error: "Give the campaign a name." };
-    await createCampaign(session.shop, { name });
+    await createCampaign(shop, { name });
     return { ok: true, created: true };
   }
+
+  if (intent === "send_campaign") {
+    const campaignId = String(form.get("campaignId") ?? "");
+    const template = String(form.get("template") ?? "");
+    const language = String(form.get("language") ?? "en_US");
+    let variables: string[] = [];
+    try {
+      variables = JSON.parse(String(form.get("variables") ?? "[]"));
+    } catch {
+      variables = [];
+    }
+    const result = await sendCampaign(shop, { campaignId, template, language, variables });
+    return { ok: result.ok, sent: result.sent, failed: result.failed, capped: result.capped, error: result.error };
+  }
+
   return { ok: false, error: "Unknown action." };
 };
 
@@ -57,10 +100,11 @@ function formatMoney(cents: number): string {
 }
 
 export default function CampaignsRoute() {
-  const { rows, metrics } = useLoaderData<typeof loader>();
+  const { rows, metrics, subscribedCount, templates, templatesError } = useLoaderData<typeof loader>();
   const toast = useAppToast();
   const [tab, setTab] = useState(0);
   const [createOpen, setCreateOpen] = useState(false);
+  const [sendTarget, setSendTarget] = useState<CampaignRow | null>(null);
   const { mode, setMode } = useSetIndexFiltersMode();
 
   const counts = useMemo(
@@ -157,7 +201,16 @@ export default function CampaignsRoute() {
             ]}
           >
             {visible.map((c, i) => (
-              <IndexTable.Row id={c.id} key={c.id} position={i}>
+              <IndexTable.Row
+                id={c.id}
+                key={c.id}
+                position={i}
+                onClick={
+                  c.status === "draft" || c.status === "scheduled" || c.status === "failed"
+                    ? () => setSendTarget(c)
+                    : undefined
+                }
+              >
                 <IndexTable.Cell>
                   <BlockStack gap="050">
                     <Text as="span" variant="bodyMd" fontWeight="semibold">{c.name}</Text>
@@ -199,7 +252,168 @@ export default function CampaignsRoute() {
           toast.success("Draft campaign created.");
         }}
       />
+
+      <SendCampaignModal
+        campaign={sendTarget}
+        templates={templates}
+        templatesError={templatesError}
+        subscribedCount={subscribedCount}
+        onClose={() => setSendTarget(null)}
+      />
     </Page>
+  );
+}
+
+function SendCampaignModal({
+  campaign,
+  templates,
+  templatesError,
+  subscribedCount,
+  onClose,
+}: {
+  campaign: CampaignRow | null;
+  templates: { name: string; language: string; variables: string[]; sampleValues: Record<string, string> }[];
+  templatesError: string | null;
+  subscribedCount: number;
+  onClose: () => void;
+}) {
+  const toast = useAppToast();
+  const fetcher = useFetcher<{ ok: boolean; sent?: number; failed?: number; capped?: boolean; error?: string }>();
+  const sending = fetcher.state !== "idle";
+  const [templateName, setTemplateName] = useState("");
+  const [values, setValues] = useState<Record<string, string>>({});
+
+  const selected = useMemo(
+    () => templates.find((t) => t.name === templateName) ?? null,
+    [templates, templateName],
+  );
+
+  useEffect(() => {
+    if (campaign) {
+      setTemplateName(templates[0]?.name ?? "");
+      setValues({});
+    }
+  }, [campaign, templates]);
+
+  useEffect(() => {
+    if (selected) {
+      const seed: Record<string, string> = {};
+      for (const v of selected.variables) seed[v] = selected.sampleValues[v] ?? "";
+      setValues(seed);
+    }
+  }, [selected]);
+
+  useEffect(() => {
+    if (fetcher.state === "idle" && fetcher.data) {
+      if (fetcher.data.ok) {
+        toast.success(
+          `Sent to ${fetcher.data.sent} contact${fetcher.data.sent === 1 ? "" : "s"}` +
+            (fetcher.data.failed ? `, ${fetcher.data.failed} failed` : "") +
+            (fetcher.data.capped ? " (capped at 200 — use a queue for larger lists)" : "") +
+            ".",
+        );
+        onClose();
+      } else {
+        toast.error(fetcher.data.error ?? "Send failed.");
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fetcher.state, fetcher.data]);
+
+  const send = () => {
+    if (!campaign || !selected) return;
+    const ordered = selected.variables.map((v) => values[v] ?? "");
+    fetcher.submit(
+      {
+        intent: "send_campaign",
+        campaignId: campaign.id,
+        template: selected.name,
+        language: selected.language,
+        variables: JSON.stringify(ordered),
+      },
+      { method: "POST" },
+    );
+  };
+
+  const noTemplates = templates.length === 0;
+  const noRecipients = subscribedCount === 0;
+
+  return (
+    <Modal
+      open={campaign !== null}
+      onClose={onClose}
+      title="Send campaign"
+      primaryAction={{
+        content: noRecipients ? "No recipients" : `Send to ${subscribedCount}`,
+        onAction: send,
+        loading: sending,
+        disabled: noTemplates || !selected || noRecipients || Boolean(templatesError),
+      }}
+      secondaryActions={[{ content: "Cancel", onAction: onClose }]}
+    >
+      {campaign ? (
+        <Modal.Section>
+          <BlockStack gap="400">
+            <BlockStack gap="100">
+              <Text as="span" variant="bodyMd" fontWeight="semibold">{campaign.name}</Text>
+              <Text as="span" tone="subdued" variant="bodySm">
+                Audience: all opted-in contacts · {subscribedCount.toLocaleString()} recipient
+                {subscribedCount === 1 ? "" : "s"}
+              </Text>
+            </BlockStack>
+
+            <Banner tone="info">
+              <p>
+                This sends only to contacts with documented opt-in. Everyone else is
+                skipped to protect your WhatsApp quality rating.
+              </p>
+            </Banner>
+
+            {templatesError ? (
+              <Banner tone="critical" title="Couldn’t load templates">
+                <p>{templatesError} Check the WhatsApp connection and reload.</p>
+              </Banner>
+            ) : noRecipients ? (
+              <Banner tone="warning">
+                <p>
+                  No opted-in contacts yet. Mark contacts subscribed (Contacts → select →
+                  Mark subscribed) before broadcasting.
+                </p>
+              </Banner>
+            ) : noTemplates ? (
+              <Banner tone="critical">
+                <p>No approved templates found. Create and get one approved first.</p>
+              </Banner>
+            ) : (
+              <>
+                <Select
+                  label="Template"
+                  options={templates.map((t) => ({ label: t.name, value: t.name }))}
+                  value={templateName}
+                  onChange={setTemplateName}
+                />
+                {selected && selected.variables.length > 0 ? (
+                  <BlockStack gap="200">
+                    <Text as="span" variant="bodySm" tone="subdued">
+                      Variable values (applied to every recipient):
+                    </Text>
+                    {selected.variables.map((v) => (
+                      <TextField
+                        key={v}
+                        label={`{{${v}}}`}
+                        autoComplete="off"
+                        value={values[v] ?? ""}
+                        onChange={(val) => setValues((s) => ({ ...s, [v]: val }))}
+                      />
+                    ))}
+                  </BlockStack>
+                ) : null}
+              </>
+            )}
+          </BlockStack>
+        </Modal.Section>
+      ) : null}
+    </Modal>
   );
 }
 
