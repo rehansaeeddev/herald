@@ -1,4 +1,5 @@
 import db from "../db.server";
+import { normalizeWaId } from "./phone";
 
 /**
  * Read helpers for the Contacts page. Returns display-ready rows plus the four
@@ -186,6 +187,69 @@ export async function listContacts(
       optInRate: all ? Math.round((subscribed / all) * 100) : 0,
     },
   };
+}
+
+export type ImportRecord = {
+  name?: string;
+  phone: string;
+  email?: string;
+  tags?: string[];
+};
+
+export type ImportResult = {
+  added: number;
+  updated: number;
+  skipped: number;
+};
+
+/**
+ * Upserts imported contacts. Consent is NEVER set here — every imported contact
+ * stays at consentStatus "none" (optIn false) because a bulk import can't prove
+ * opt-in under WhatsApp Commerce Policy. Phones are normalized to a canonical
+ * waId; rows with an unusable number are skipped.
+ */
+export async function importContacts(
+  shop: string,
+  records: ImportRecord[],
+): Promise<ImportResult> {
+  let added = 0;
+  let updated = 0;
+  let skipped = 0;
+
+  for (const rec of records) {
+    const waId = normalizeWaId(rec.phone);
+    if (!waId || waId.length < 8) {
+      skipped++;
+      continue;
+    }
+    const existing = await db.contact.findUnique({
+      where: { shop_waId: { shop, waId } },
+    });
+    const tags = rec.tags && rec.tags.length ? rec.tags : undefined;
+    await db.contact.upsert({
+      where: { shop_waId: { shop, waId } },
+      update: {
+        name: rec.name || undefined,
+        email: rec.email || undefined,
+        phone: rec.phone || undefined,
+        tags,
+        // Consent intentionally untouched on import.
+      },
+      create: {
+        shop,
+        waId,
+        name: rec.name || null,
+        email: rec.email || null,
+        phone: rec.phone || null,
+        tags,
+        // consentStatus defaults to "none", optIn to false.
+      },
+    });
+    if (existing) updated++;
+    else added++;
+  }
+
+  return { added, updated, skipped };
 }
 
 /** Bulk consent change from the Contacts table (writes both fields in sync). */

@@ -2,14 +2,17 @@ import type { ActionFunctionArgs, LoaderFunctionArgs } from "react-router";
 import { useFetcher, useLoaderData, useNavigate } from "react-router";
 import {
   Badge,
+  Banner,
   BlockStack,
   Box,
   Card,
+  DropZone,
   EmptyState,
   IndexFilters,
   IndexTable,
   InlineGrid,
   InlineStack,
+  List,
   Modal,
   Page,
   Text,
@@ -17,15 +20,18 @@ import {
   useSetIndexFiltersMode,
 } from "@shopify/polaris";
 import type { IndexFiltersProps } from "@shopify/polaris";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { authenticate } from "../shopify.server";
 import { useAppToast } from "../hooks/useAppToast";
+import { parseCsv, toCsv } from "../lib/csv";
 import {
+  importContacts,
   listContacts,
   setContactsConsent,
   type ConsentStatus,
   type ContactRow,
+  type ImportResult,
 } from "../lib/contacts.server";
 
 // Herald's own empty-state illustration (public/empty-state.svg) — line-art,
@@ -51,6 +57,36 @@ export const action = async ({ request }: ActionFunctionArgs) => {
     }
     await setContactsConsent(session.shop, ids, consent);
     return { ok: true, count: ids.length, consent };
+  }
+
+  // Import: the browser reads the file and posts its text as `csv` (no multipart
+  // upload needed). We map the header row, then upsert — consent stays "none".
+  if (intent === "import") {
+    const csv = String(form.get("csv") ?? "");
+    const rows = parseCsv(csv);
+    if (rows.length < 2) {
+      return { ok: false, error: "That file has no data rows." };
+    }
+    const header = rows[0].map((h) => h.trim().toLowerCase());
+    const col = (names: string[]) => header.findIndex((h) => names.includes(h));
+    const nameI = col(["name", "full name", "customer", "customer name", "contact"]);
+    const phoneI = col(["phone", "phone number", "number", "whatsapp", "whatsapp number", "mobile"]);
+    const emailI = col(["email", "email address"]);
+    const tagsI = col(["tags", "tag"]);
+    if (phoneI === -1) {
+      return { ok: false, error: "CSV needs a phone column (e.g. \"Phone\")." };
+    }
+    const records = rows.slice(1).map((r) => ({
+      name: nameI >= 0 ? r[nameI]?.trim() : undefined,
+      phone: r[phoneI]?.trim() ?? "",
+      email: emailI >= 0 ? r[emailI]?.trim() : undefined,
+      tags:
+        tagsI >= 0 && r[tagsI]
+          ? r[tagsI].split(/[;|]/).map((t) => t.trim()).filter(Boolean)
+          : undefined,
+    }));
+    const result = await importContacts(session.shop, records);
+    return { ok: true, imported: result };
   }
 
   return { ok: false, error: "Unknown action." };
@@ -82,7 +118,40 @@ export default function ContactsRoute() {
   const [selectedTab, setSelectedTab] = useState(0);
   const [sortKey, setSortKey] = useState<SortKey>("last desc");
   const [detailId, setDetailId] = useState<string | null>(null);
+  const [importOpen, setImportOpen] = useState(false);
   const { mode, setMode } = useSetIndexFiltersMode();
+
+  // Export all contacts to CSV, generated client-side from the loaded rows.
+  const exportCsv = useCallback(() => {
+    if (rows.length === 0) {
+      toast.error("No contacts to export.");
+      return;
+    }
+    const table: (string | number)[][] = [
+      ["Name", "Phone", "Country", "Consent", "Consent source", "Orders", "Total spent", "Last message", "Tags"],
+      ...rows.map((c) => [
+        c.name,
+        c.phone,
+        c.country,
+        c.consent,
+        c.consentSource ?? "",
+        c.ordersCount,
+        (c.totalSpendCents / 100).toFixed(2),
+        c.lastMessage,
+        c.tags.join("; "),
+      ]),
+    ];
+    const blob = new Blob([toCsv(table)], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `herald-contacts-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    toast.success(`Exported ${rows.length} contact${rows.length === 1 ? "" : "s"}.`);
+  }, [rows, toast]);
 
   // Toast + revalidation happen automatically after the consent write returns.
   useEffect(() => {
@@ -151,14 +220,9 @@ export default function ContactsRoute() {
       subtitle="Customers with a phone number and their WhatsApp marketing consent."
       primaryAction={{
         content: "Import contacts",
-        onAction: () => toast.success("CSV import ships in Phase 2 — imported contacts start as 'No consent' until you can prove opt-in."),
+        onAction: () => setImportOpen(true),
       }}
-      secondaryActions={[
-        {
-          content: "Export",
-          onAction: () => toast.success("Export queued — delivered by email."),
-        },
-      ]}
+      secondaryActions={[{ content: "Export", onAction: exportCsv }]}
     >
       <BlockStack gap="400">
         {/* Headline metrics — plain surfaces, no colored fills. */}
@@ -291,7 +355,101 @@ export default function ContactsRoute() {
           navigate("/app/inbox");
         }}
       />
+
+      <ImportContactsModal open={importOpen} onClose={() => setImportOpen(false)} />
     </Page>
+  );
+}
+
+function ImportContactsModal({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const toast = useAppToast();
+  const fetcher = useFetcher<{ ok: boolean; error?: string; imported?: ImportResult }>();
+  const [file, setFile] = useState<File | null>(null);
+  const [reading, setReading] = useState(false);
+  const busy = fetcher.state !== "idle" || reading;
+  const result = fetcher.data?.imported;
+
+  useEffect(() => {
+    if (fetcher.state === "idle" && fetcher.data && !fetcher.data.ok) {
+      toast.error(fetcher.data.error ?? "Import failed.");
+    }
+    if (fetcher.state === "idle" && fetcher.data?.ok && fetcher.data.imported) {
+      const { added, updated } = fetcher.data.imported;
+      toast.success(`Imported ${added} new, updated ${updated}.`);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fetcher.state, fetcher.data]);
+
+  const handleDrop = useCallback((_dropped: File[], accepted: File[]) => {
+    if (accepted[0]) setFile(accepted[0]);
+  }, []);
+
+  const startImport = async () => {
+    if (!file) return;
+    setReading(true);
+    const csv = await file.text();
+    setReading(false);
+    fetcher.submit({ intent: "import", csv }, { method: "POST" });
+  };
+
+  const close = () => {
+    setFile(null);
+    onClose();
+  };
+
+  return (
+    <Modal
+      open={open}
+      onClose={close}
+      title="Import contacts"
+      primaryAction={{
+        content: result ? "Done" : "Import",
+        onAction: result ? close : startImport,
+        loading: busy,
+        disabled: !result && !file,
+      }}
+      secondaryActions={result ? [] : [{ content: "Cancel", onAction: close }]}
+    >
+      <Modal.Section>
+        <BlockStack gap="400">
+          {result ? (
+            <Banner tone="success" title="Import complete">
+              <List>
+                <List.Item>{result.added} contacts added</List.Item>
+                <List.Item>{result.updated} existing contacts updated</List.Item>
+                {result.skipped > 0 ? (
+                  <List.Item>{result.skipped} rows skipped (invalid phone number)</List.Item>
+                ) : null}
+              </List>
+            </Banner>
+          ) : (
+            <>
+              <Text as="p" variant="bodyMd" tone="subdued">
+                Upload a CSV with a <b>Phone</b> column (required). Optional:{" "}
+                <b>Name</b>, <b>Email</b>, <b>Tags</b> (separate multiple tags with
+                “;”). Numbers are normalised automatically.
+              </Text>
+              <Banner tone="warning">
+                <p>
+                  Imported contacts start as <b>No consent</b> — WhatsApp requires
+                  proof of opt-in, which a bulk import can’t provide. Opt them in
+                  once you’ve captured real consent.
+                </p>
+              </Banner>
+              <DropZone accept=".csv,text/csv" type="file" allowMultiple={false} onDrop={handleDrop}>
+                {file ? (
+                  <Box padding="400">
+                    <Text as="p" variant="bodyMd">{file.name}</Text>
+                  </Box>
+                ) : (
+                  <DropZone.FileUpload actionTitle="Add CSV file" actionHint="or drop a .csv here" />
+                )}
+              </DropZone>
+            </>
+          )}
+        </BlockStack>
+      </Modal.Section>
+    </Modal>
   );
 }
 
