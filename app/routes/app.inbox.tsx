@@ -39,6 +39,7 @@ import {
   type ConversationThread,
 } from "../lib/conversation.server";
 import { markMessageRead, sendTemplateMessage, sendTextMessage } from "../lib/whatsapp.server";
+import { normalizeWaId } from "../lib/phone";
 
 // Fixed-height WhatsApp shell: list scrolls left, messages scroll middle,
 // header and composer pinned.
@@ -79,7 +80,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
   // opening template (the only thing that delivers with no open window).
   if (intent === "start") {
     const rawPhone = String(form.get("phone") ?? "");
-    const waId = rawPhone.replace(/[^\d]/g, "");
+    const waId = normalizeWaId(rawPhone);
     if (!waId) return { ok: false, error: "That customer has no valid phone number." };
 
     const conversationId = await startConversation(shop, {

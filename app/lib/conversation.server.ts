@@ -1,5 +1,6 @@
 import db from "../db.server";
 import { unauthenticated } from "../shopify.server";
+import { normalizeWaId } from "./phone";
 
 /**
  * Data-access helpers for the Inbox. A Conversation is a WhatsApp thread with a
@@ -130,8 +131,11 @@ export async function startConversation(
     ordersCount?: number;
   },
 ): Promise<string> {
+  // Canonicalize the number so "0306…", "+92 306…" and "92306…" all resolve to
+  // one contact instead of duplicates.
+  const waId = normalizeWaId(input.waId);
   const contact = await db.contact.upsert({
-    where: { shop_waId: { shop, waId: input.waId } },
+    where: { shop_waId: { shop, waId } },
     update: {
       name: input.name ?? undefined,
       phone: input.phone ?? undefined,
@@ -144,7 +148,7 @@ export async function startConversation(
     },
     create: {
       shop,
-      waId: input.waId,
+      waId,
       name: input.name ?? null,
       phone: input.phone ?? null,
       email: input.email ?? null,
