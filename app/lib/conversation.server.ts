@@ -134,6 +134,10 @@ export async function startConversation(
   // Canonicalize the number so "0306…", "+92 306…" and "92306…" all resolve to
   // one contact instead of duplicates.
   const waId = normalizeWaId(input.waId);
+  // Starting a conversation is NOT a consent event: never set or flip opt-in
+  // here (that would silently re-subscribe someone who unsubscribed). Consent is
+  // captured only through a real opt-in — setContactOptIn, checkout, etc. New
+  // contacts default to consentStatus "none" until then.
   const contact = await db.contact.upsert({
     where: { shop_waId: { shop, waId } },
     update: {
@@ -142,9 +146,6 @@ export async function startConversation(
       email: input.email ?? undefined,
       shopifyCustomerId: input.shopifyCustomerId ?? undefined,
       ordersCount: input.ordersCount ?? undefined,
-      optIn: true,
-      optInSource: "manual",
-      optInAt: new Date(),
     },
     create: {
       shop,
@@ -154,9 +155,6 @@ export async function startConversation(
       email: input.email ?? null,
       shopifyCustomerId: input.shopifyCustomerId ?? null,
       ordersCount: input.ordersCount ?? 0,
-      optIn: true,
-      optInSource: "manual",
-      optInAt: new Date(),
     },
   });
 
