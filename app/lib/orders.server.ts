@@ -224,7 +224,6 @@ const ORDERS_QUERY = `
       edges { node {
         id
         name
-        email
         phone
         processedAt
         displayFinancialStatus
@@ -247,7 +246,7 @@ const ABANDONED_QUERY = `
         updatedAt
         completedAt
         totalPriceSet { shopMoney { amount currencyCode } }
-        customer { firstName lastName phone email }
+        customer { firstName lastName phone }
         billingAddress { phone firstName lastName }
         lineItems(first: 20) { edges { node { title quantity } } }
       } }
@@ -282,7 +281,7 @@ export async function backfillFromShopify(
         orderNumber: n?.name ?? null,
         customerName: gqlName(n?.customer, n?.shippingAddress),
         phone,
-        email: n?.email ?? null,
+        email: null, // email is a protected field we don't request/need here
         lineItems: gqlLineItems(n?.lineItems),
         totalCents: moneyToCents(n?.totalPriceSet),
         currency: n?.totalPriceSet?.shopMoney?.currencyCode ?? null,
@@ -307,7 +306,7 @@ export async function backfillFromShopify(
         checkoutId: gidToId(n.id),
         customerName: gqlName(n?.customer, n?.billingAddress),
         phone,
-        email: n?.customer?.email ?? null,
+        email: null, // email is a protected field we don't request/need here
         lineItems: gqlLineItems(n?.lineItems),
         totalCents: moneyToCents(n?.totalPriceSet),
         currency: n?.totalPriceSet?.shopMoney?.currencyCode ?? null,
