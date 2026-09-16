@@ -1,5 +1,5 @@
-import type { LoaderFunctionArgs } from "react-router";
-import { useLoaderData, useNavigate } from "react-router";
+import type { ActionFunctionArgs, LoaderFunctionArgs } from "react-router";
+import { useFetcher, useLoaderData, useNavigate } from "react-router";
 import {
   Badge,
   BlockStack,
@@ -20,7 +20,7 @@ import {
   useSetIndexFiltersMode,
 } from "@shopify/polaris";
 import { TitleBar } from "@shopify/app-bridge-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { authenticate } from "../shopify.server";
 import { useAppToast } from "../hooks/useAppToast";
@@ -30,7 +30,7 @@ import {
   type Template,
   type TemplateStatus,
 } from "../lib/templates.data";
-import { fetchMetaTemplates } from "../lib/templates.server";
+import { deleteMetaTemplate, fetchMetaTemplates } from "../lib/templates.server";
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   const { session } = await authenticate.admin(request);
@@ -41,6 +41,28 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   // Not connected or Meta unreachable → show the sample catalog so the page
   // still demonstrates the module.
   return { templates: TEMPLATES, source: "sample" as const, syncError: result.error };
+};
+
+type BulkResult = { ok: boolean; deleted: number; failed: number };
+
+export const action = async ({ request }: ActionFunctionArgs) => {
+  const { session } = await authenticate.admin(request);
+  const form = await request.formData();
+  if (String(form.get("intent")) === "bulk_delete") {
+    let names: string[] = [];
+    try {
+      const parsed = JSON.parse(String(form.get("names") ?? "[]"));
+      if (Array.isArray(parsed)) names = parsed.map((n) => String(n));
+    } catch {
+      // no-op — empty names below
+    }
+    const results = await Promise.all(
+      names.map((n) => deleteMetaTemplate(session.shop, n)),
+    );
+    const failed = results.filter((r) => !r.ok).length;
+    return { ok: failed === 0, deleted: names.length - failed, failed } satisfies BulkResult;
+  }
+  return { ok: false, deleted: 0, failed: 0 } satisfies BulkResult;
 };
 
 /** Tabs across the top: All + one per status. `status: null` = no filter. */
@@ -67,6 +89,9 @@ export default function TemplatesRoute() {
   const { templates, source, syncError } = useLoaderData<typeof loader>();
   const navigate = useNavigate();
   const toast = useAppToast();
+  const fetcher = useFetcher<BulkResult>();
+  const busy = fetcher.state !== "idle";
+  const [showBulkDelete, setShowBulkDelete] = useState(false);
 
   const [selectedTab, setSelectedTab] = useState(0);
   const [query, setQuery] = useState("");
@@ -122,8 +147,29 @@ export default function TemplatesRoute() {
   }, [templates, selectedTab, query, sortKey, sortDir]);
 
   const resourceName = { singular: "template", plural: "templates" };
-  const { selectedResources, allResourcesSelected, handleSelectionChange } =
+  const { selectedResources, allResourcesSelected, handleSelectionChange, clearSelection } =
     useIndexResourceState(shown as unknown as { [key: string]: unknown }[]);
+
+  const confirmBulkDelete = () =>
+    fetcher.submit(
+      { intent: "bulk_delete", names: JSON.stringify(selectedResources) },
+      { method: "post" },
+    );
+
+  // Toast the bulk-delete result and clear the selection when it lands.
+  useEffect(() => {
+    if (!fetcher.data || fetcher.state !== "idle") return;
+    const { deleted, failed } = fetcher.data;
+    if (deleted > 0) {
+      toast.success(`Deleted ${deleted} template${deleted === 1 ? "" : "s"}.`);
+    }
+    if (failed > 0) {
+      toast.error(`${failed} couldn't be deleted.`);
+    }
+    setShowBulkDelete(false);
+    clearSelection();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fetcher.data, fetcher.state]);
 
   const sortOptions: {
     label: string;
@@ -254,6 +300,12 @@ export default function TemplatesRoute() {
             itemCount={shown.length}
             selectedItemsCount={allResourcesSelected ? "All" : selectedResources.length}
             onSelectionChange={handleSelectionChange}
+            promotedBulkActions={[
+              {
+                content: "Delete",
+                onAction: () => setShowBulkDelete(true),
+              },
+            ]}
             sortable={[true, false, false, false, true, true]}
             sortColumnIndex={COL_INDEX[sortKey]}
             sortDirection={sortDir === "asc" ? "ascending" : "descending"}
@@ -288,6 +340,27 @@ export default function TemplatesRoute() {
           </IndexTable>
         </Card>
       </BlockStack>
+
+      <Modal
+        open={showBulkDelete}
+        onClose={() => setShowBulkDelete(false)}
+        title={`Delete ${selectedResources.length} template${selectedResources.length === 1 ? "" : "s"}?`}
+        primaryAction={{
+          content: "Delete",
+          destructive: true,
+          loading: busy,
+          onAction: confirmBulkDelete,
+        }}
+        secondaryActions={[{ content: "Cancel", onAction: () => setShowBulkDelete(false) }]}
+      >
+        <Modal.Section>
+          <Text as="p" variant="bodyMd">
+            This removes the selected template{selectedResources.length === 1 ? "" : "s"} from
+            your WhatsApp account for every language. Automations using them will stop sending
+            until you pick another template. This can't be undone.
+          </Text>
+        </Modal.Section>
+      </Modal>
 
       <Modal
         open={showNew}
