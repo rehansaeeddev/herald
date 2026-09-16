@@ -24,10 +24,22 @@ api_version = "2026-10"
   uri = "/webhooks/app/uninstalled"
   topics = [ "app/uninstalled" ]
 
+  # Carts & orders: ingest checkouts (for abandoned-cart recovery) and orders
+  # (order status + COD confirmation) into Herald's DB.
+  [[webhooks.subscriptions]]
+  uri = "/webhooks/checkouts"
+  topics = [ "checkouts/create", "checkouts/update" ]
+
+  [[webhooks.subscriptions]]
+  uri = "/webhooks/orders"
+  topics = [ "orders/create", "orders/paid", "orders/updated" ]
+
 [access_scopes]
 # Learn more at https://shopify.dev/docs/apps/tools/cli/configuration#access_scopes
 # read_customers: powers the Inbox "New conversation" customer search.
-scopes = "read_customers"
+# read_orders: powers the Carts & orders page (abandoned checkouts + orders).
+# Note: phone numbers are Protected Customer Data — production needs a PCD grant.
+scopes = "read_customers,read_orders"
 
 [auth]
 redirect_urls = [

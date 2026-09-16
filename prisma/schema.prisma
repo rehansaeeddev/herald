@@ -331,3 +331,57 @@ model ChatbotConfig {
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
 }
+
+// ---------------------------------------------------------------------------
+// Carts & orders — checkouts and orders ingested from Shopify webhooks. Powers
+// abandoned-cart recovery, order updates, and COD confirmation. Read-only for
+// now (no sending); the automation scheduler is built on top of these later.
+// ---------------------------------------------------------------------------
+model Checkout {
+  id               String    @id @default(cuid())
+  shop             String
+  checkoutId       String // Shopify checkout id (or token)
+  customerName     String?
+  phone            String?
+  waId             String? // normalized phone → canonical WhatsApp id
+  email            String?
+  lineItems        Json? // [{ title, quantity }]
+  totalCents       Int       @default(0)
+  currency         String?
+  abandonedAt      DateTime // last checkout activity (updated_at)
+  status           String    @default("open") // "open" | "recovered"
+  recoveredAt      DateTime?
+  recoveredOrderId String?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  @@unique([shop, checkoutId])
+  @@index([shop, status])
+}
+
+model ShopOrder {
+  id                String    @id @default(cuid())
+  shop              String
+  orderId           String // Shopify order id
+  orderNumber       String? // human-facing, e.g. "#1043"
+  customerName      String?
+  phone             String?
+  waId              String?
+  email             String?
+  lineItems         Json?
+  totalCents        Int       @default(0)
+  currency          String?
+  financialStatus   String?
+  fulfillmentStatus String?
+  isCod             Boolean   @default(false)
+  // "none" | "pending" | "confirmed" | "declined"
+  codStatus         String    @default("none")
+  checkoutId        String? // links back to the Checkout for recovery attribution
+  processedAt       DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  @@unique([shop, orderId])
+  @@index([shop])
+  @@index([shop, isCod])
+}
