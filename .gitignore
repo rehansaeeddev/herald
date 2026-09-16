@@ -32,3 +32,6 @@ scripts/dev-stable.sh
 
 # React Router generated types
 /.react-router/
+
+# Local one-off demo seeder (not part of the app)
+seed-demo.mjs
