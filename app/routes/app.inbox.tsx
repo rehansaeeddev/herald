@@ -57,9 +57,9 @@ const PANE_STYLE: CSSProperties = {
 
 const SCROLL_STYLE: CSSProperties = { flex: 1, overflowY: "auto", minHeight: 0 };
 
-// Shopify-hosted Polaris empty-state illustration (native to the admin).
+// Shopify's Built-for-Shopify recommended empty-state illustration.
 const EMPTY_ILLUSTRATION =
-  "https://cdn.shopify.com/s/files/1/0757/9955/files/empty-state.svg";
+  "https://cdn.shopify.com/static/images/polaris/patterns/callout.png";
 
 type Filter = "all" | "unread";
 
