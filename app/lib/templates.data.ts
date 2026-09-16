@@ -24,6 +24,22 @@ export type TemplateButton = {
   value?: string;
 };
 
+/**
+ * Exactly what a SEND needs for a template, computed from Meta's components.
+ * Drives the param inputs in the send modals and prevents error 132012 (params
+ * that don't match the template's structure).
+ */
+export type TemplateSendSpec = {
+  headerFormat: "NONE" | "TEXT" | "IMAGE" | "VIDEO" | "DOCUMENT";
+  headerHasVar: boolean; // TEXT header containing a {{var}}
+  bodyVars: string[]; // positional body variable names, in order
+  buttons: {
+    index: number;
+    subType: "url" | "copy_code" | "quick_reply" | "phone_number";
+    needsParam: "url_suffix" | "coupon" | null;
+  }[];
+};
+
 export type Template = {
   id: string;
   /** Meta's numeric template id (present on synced templates; needed to edit). */
@@ -45,6 +61,8 @@ export type Template = {
   buttonSpecs?: TemplateButton[];
   /** Example values Meta reviews with, keyed by variable name. */
   sampleValues?: Record<string, string>;
+  /** What a send needs (header/body/button params) — computed from Meta. */
+  sendSpec?: TemplateSendSpec;
 };
 
 /** Store identity shown in the WhatsApp preview header. */

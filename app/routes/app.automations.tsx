@@ -50,10 +50,24 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     fetchMetaTemplates(session.shop).catch(() => ({ ok: false as const, error: "unreachable" })),
   ]);
   // Body-only approved templates the auto-sender can handle (no media/buttons).
+  // Auto-fire sends with no interactive param collection, so only offer
+  // templates that need none: no media header, no header variable, no
+  // param-requiring buttons (body variables are fine — filled from samples).
   const templates = templatesResult.ok
     ? templatesResult.templates
         .filter((t) => t.status === "approved")
-        .filter((t) => !t.buttonSpecs || t.buttonSpecs.length === 0)
+        .filter((t) => {
+          const s = t.sendSpec;
+          if (!s) return true;
+          const mediaHeader = ["IMAGE", "VIDEO", "DOCUMENT"].includes(s.headerFormat);
+          // No params of any kind — auto-fire can't collect them per send.
+          return (
+            !mediaHeader &&
+            !s.headerHasVar &&
+            s.bodyVars.length === 0 &&
+            !s.buttons.some((b) => b.needsParam)
+          );
+        })
         .map((t) => ({ name: t.name, language: t.language }))
     : [];
   return { rows, metrics, templates };

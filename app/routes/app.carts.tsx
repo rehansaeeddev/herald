@@ -16,7 +16,6 @@ import {
   Page,
   Select,
   Text,
-  TextField,
   useSetIndexFiltersMode,
 } from "@shopify/polaris";
 import { useEffect, useMemo, useState } from "react";
@@ -25,7 +24,14 @@ import { authenticate } from "../shopify.server";
 import { useAppToast } from "../hooks/useAppToast";
 import { usePagination } from "../hooks/usePagination";
 import { TablePagination } from "../components/TablePagination";
-import { extractVariables } from "../lib/templates.data";
+import { TemplateParamFields } from "../components/TemplateParamFields";
+import type { TemplateSendSpec } from "../lib/templates.data";
+import {
+  buildOutboundArgs,
+  initParamValues,
+  paramsComplete,
+  type ParamValues,
+} from "../lib/template-send";
 import { fetchMetaTemplates } from "../lib/templates.server";
 import { recordOutbound, startConversation } from "../lib/conversation.server";
 import { sendTemplateMessage } from "../lib/whatsapp.server";
@@ -59,15 +65,14 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     templatesResult.ok
       ? templatesResult.templates
           .filter((t) => t.status === "approved")
-          // Our sender fills body text variables only. Skip templates that also
-          // need media-header or button parameters (they'd fail with Meta error
-          // 132012). Full media/button send support is a later enhancement.
-          .filter((t) => !t.buttonSpecs || t.buttonSpecs.length === 0)
+          // All approved templates are selectable now; the modal collects the
+          // exact params each one needs (media header, coupon, URL suffix) from
+          // its sendSpec, so we never mismatch and hit Meta error 132012.
           .map((t) => ({
             name: t.name,
             language: t.language,
-            variables: extractVariables(t.body),
             sampleValues: t.sampleValues ?? {},
+            sendSpec: t.sendSpec,
           }))
       : [];
   // Distinguish "connection/token problem" from "genuinely no approved
@@ -79,6 +84,39 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
       : `Couldn’t load templates from Meta: ${templatesResult.error}`;
   return { abandoned, orders, cod, metrics, templates, templatesError };
 };
+
+/** Parse the send params the modal posts (variables + optional header/buttons). */
+function parseSendParams(form: FormData): {
+  variables: string[];
+  header?: { type: "text" | "image" | "video" | "document"; value: string };
+  buttons: { subType: string; index: string; parameters: unknown[] }[];
+} {
+  const safe = <T,>(key: string, fallback: T): T => {
+    try {
+      const v = JSON.parse(String(form.get(key) ?? ""));
+      return v ?? fallback;
+    } catch {
+      return fallback;
+    }
+  };
+  const variables = safe<string[]>("variables", []);
+  const buttons = safe<{ subType: string; index: string; parameters: unknown[] }[]>("buttons", []);
+  const rawHeader = String(form.get("header") ?? "");
+  let header: { type: "text" | "image" | "video" | "document"; value: string } | undefined;
+  if (rawHeader) {
+    try {
+      const h = JSON.parse(rawHeader);
+      if (h?.type && h?.value) header = h;
+    } catch {
+      /* ignore malformed header */
+    }
+  }
+  return {
+    variables: Array.isArray(variables) ? variables : [],
+    header,
+    buttons: Array.isArray(buttons) ? buttons : [],
+  };
+}
 
 export const action = async ({ request }: ActionFunctionArgs) => {
   const { admin, session } = await authenticate.admin(request);
@@ -98,12 +136,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
     const checkoutId = String(form.get("checkoutId") ?? "");
     const template = String(form.get("template") ?? "");
     const language = String(form.get("language") ?? "en_US");
-    let variables: string[] = [];
-    try {
-      variables = JSON.parse(String(form.get("variables") ?? "[]"));
-    } catch {
-      variables = [];
-    }
+    const { variables, header, buttons } = parseSendParams(form);
 
     const checkout = await getCheckout(shop, checkoutId);
     if (!checkout?.waId) {
@@ -122,6 +155,8 @@ export const action = async ({ request }: ActionFunctionArgs) => {
       template,
       language,
       variables,
+      header,
+      buttons,
     });
     await recordOutbound(shop, conversationId, {
       type: "template",
@@ -139,12 +174,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
     const orderId = String(form.get("orderId") ?? "");
     const template = String(form.get("template") ?? "");
     const language = String(form.get("language") ?? "en_US");
-    let variables: string[] = [];
-    try {
-      variables = JSON.parse(String(form.get("variables") ?? "[]"));
-    } catch {
-      variables = [];
-    }
+    const { variables, header, buttons } = parseSendParams(form);
     const order = await getShopOrder(shop, orderId);
     if (!order?.waId) return { ok: false, error: "This order has no usable phone number." };
     if (!template) return { ok: false, error: "Pick a template to send." };
@@ -159,6 +189,8 @@ export const action = async ({ request }: ActionFunctionArgs) => {
       template,
       language,
       variables,
+      header,
+      buttons,
     });
     await recordOutbound(shop, conversationId, {
       type: "template",
@@ -358,7 +390,7 @@ function SendTemplateModal({
   onClose,
 }: {
   target: SendTarget | null;
-  templates: { name: string; language: string; variables: string[]; sampleValues: Record<string, string> }[];
+  templates: { name: string; language: string; sampleValues: Record<string, string>; sendSpec?: TemplateSendSpec }[];
   templatesError: string | null;
   onClose: () => void;
 }) {
@@ -366,7 +398,7 @@ function SendTemplateModal({
   const fetcher = useFetcher<{ ok: boolean; error?: string }>();
   const sending = fetcher.state !== "idle";
   const [templateName, setTemplateName] = useState("");
-  const [values, setValues] = useState<Record<string, string>>({});
+  const [params, setParams] = useState<ParamValues>(() => initParamValues(undefined));
 
   const isCod = target?.kind === "cod";
   const selected = useMemo(
@@ -376,19 +408,12 @@ function SendTemplateModal({
 
   // Reset the picker each time the modal opens for a new target.
   useEffect(() => {
-    if (target) {
-      setTemplateName(templates[0]?.name ?? "");
-      setValues({});
-    }
+    if (target) setTemplateName(templates[0]?.name ?? "");
   }, [target, templates]);
 
-  // Prefill variable inputs from the template's sample values.
+  // Seed the param inputs from the selected template's spec + sample values.
   useEffect(() => {
-    if (selected) {
-      const seed: Record<string, string> = {};
-      for (const v of selected.variables) seed[v] = selected.sampleValues[v] ?? "";
-      setValues(seed);
-    }
+    if (selected) setParams(initParamValues(selected.sendSpec, selected.sampleValues));
   }, [selected]);
 
   useEffect(() => {
@@ -405,20 +430,23 @@ function SendTemplateModal({
 
   const send = () => {
     if (!target || !selected) return;
-    const orderedValues = selected.variables.map((v) => values[v] ?? "");
+    const args = buildOutboundArgs(selected.sendSpec, params);
     fetcher.submit(
       {
         intent: isCod ? "cod_confirm" : "send_recovery",
         ...(isCod ? { orderId: target.id } : { checkoutId: target.id }),
         template: selected.name,
         language: selected.language,
-        variables: JSON.stringify(orderedValues),
+        variables: JSON.stringify(args.variables),
+        header: args.header ? JSON.stringify(args.header) : "",
+        buttons: JSON.stringify(args.buttons),
       },
       { method: "POST" },
     );
   };
 
   const noTemplates = templates.length === 0;
+  const incomplete = !selected || !paramsComplete(selected.sendSpec, params);
 
   return (
     <Modal
@@ -429,7 +457,7 @@ function SendTemplateModal({
         content: isCod ? "Send request" : "Send",
         onAction: send,
         loading: sending,
-        disabled: noTemplates || !selected,
+        disabled: noTemplates || incomplete || Boolean(templatesError),
       }}
       secondaryActions={[{ content: "Cancel", onAction: onClose }]}
     >
@@ -471,22 +499,11 @@ function SendTemplateModal({
                   value={templateName}
                   onChange={setTemplateName}
                 />
-                {selected && selected.variables.length > 0 ? (
-                  <BlockStack gap="200">
-                    <Text as="span" variant="bodySm" tone="subdued">
-                      Fill the template variables:
-                    </Text>
-                    {selected.variables.map((v) => (
-                      <TextField
-                        key={v}
-                        label={`{{${v}}}`}
-                        autoComplete="off"
-                        value={values[v] ?? ""}
-                        onChange={(val) => setValues((s) => ({ ...s, [v]: val }))}
-                      />
-                    ))}
-                  </BlockStack>
-                ) : null}
+                <TemplateParamFields
+                  spec={selected?.sendSpec}
+                  values={params}
+                  onChange={setParams}
+                />
               </>
             )}
           </BlockStack>

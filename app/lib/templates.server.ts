@@ -8,6 +8,7 @@ import {
   type TemplateStatus,
   type TemplateCategory,
   type TemplateButton,
+  type TemplateSendSpec,
   type ButtonType,
 } from "./templates.data";
 
@@ -130,6 +131,31 @@ function toTemplate(meta: MetaTemplate, index: number, total: number): Template 
     value: b.url ?? b.phone_number,
   }));
 
+  // Exact send requirements — what params Meta will expect for a send.
+  const headerFmt = (headerComp?.format?.toUpperCase() ?? "NONE") as TemplateSendSpec["headerFormat"];
+  const headerFormat = (["TEXT", "IMAGE", "VIDEO", "DOCUMENT"] as const).includes(
+    headerFmt as "TEXT",
+  )
+    ? headerFmt
+    : "NONE";
+  const sendSpec: TemplateSendSpec = {
+    headerFormat,
+    headerHasVar: headerFormat === "TEXT" && /\{\{/.test(headerComp?.text ?? ""),
+    bodyVars: extractVariables(body),
+    buttons: (buttonsComp?.buttons ?? []).map((b, i) => {
+      const t = b.type.toUpperCase();
+      if (t === "COPY_CODE") return { index: i, subType: "copy_code" as const, needsParam: "coupon" as const };
+      if (t === "URL")
+        return {
+          index: i,
+          subType: "url" as const,
+          needsParam: /\{\{/.test(b.url ?? "") ? ("url_suffix" as const) : null,
+        };
+      if (t === "PHONE_NUMBER") return { index: i, subType: "phone_number" as const, needsParam: null };
+      return { index: i, subType: "quick_reply" as const, needsParam: null };
+    }),
+  };
+
   return {
     id: meta.name,
     metaId: meta.id,
@@ -147,6 +173,7 @@ function toTemplate(meta: MetaTemplate, index: number, total: number): Template 
     buttons: buttonSpecs.length ? buttonSpecs.map((b) => b.text) : undefined,
     buttonSpecs: buttonSpecs.length ? buttonSpecs : undefined,
     sampleValues: Object.keys(sampleValues).length ? sampleValues : undefined,
+    sendSpec,
   };
 }
 

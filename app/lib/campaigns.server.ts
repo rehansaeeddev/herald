@@ -147,7 +147,14 @@ export type SendCampaignResult = {
  */
 export async function sendCampaign(
   shop: string,
-  input: { campaignId: string; template: string; language: string; variables: string[] },
+  input: {
+    campaignId: string;
+    template: string;
+    language: string;
+    variables: string[];
+    header?: { type: "text" | "image" | "video" | "document"; value: string };
+    buttons?: { subType: string; index: string; parameters: unknown[] }[];
+  },
 ): Promise<SendCampaignResult> {
   if (!input.template) {
     return { ok: false, sent: 0, failed: 0, total: 0, capped: false, error: "Pick a template." };
@@ -184,6 +191,8 @@ export async function sendCampaign(
       template: input.template,
       language: input.language,
       variables: input.variables,
+      header: input.header,
+      buttons: input.buttons,
     });
     await recordOutbound(shop, conversationId, {
       type: "template",

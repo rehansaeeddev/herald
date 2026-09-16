@@ -68,17 +68,28 @@ export async function sendTemplateMessage(
     language = "en_US",
     variables = [],
     buttons = [],
+    header,
   }: {
     to: string;
     template?: string;
     language?: string;
     variables?: string[];
     buttons?: TemplateButtonParam[];
+    header?: { type: "text" | "image" | "video" | "document"; value: string };
   },
 ): Promise<SendResult> {
   const secret = await getConnectionSecret(shop);
   if (!secret) return { ok: false, error: "WhatsApp isn't connected for this store." };
   const components: Record<string, unknown>[] = [];
+  if (header) {
+    // Header must precede body. Text headers take a text param; media headers
+    // take a link.
+    const parameter =
+      header.type === "text"
+        ? { type: "text", text: header.value }
+        : { type: header.type, [header.type]: { link: header.value } };
+    components.push({ type: "header", parameters: [parameter] });
+  }
   if (variables.length) {
     components.push({
       type: "body",

@@ -23,7 +23,14 @@ import { authenticate } from "../shopify.server";
 import { useAppToast } from "../hooks/useAppToast";
 import { usePagination } from "../hooks/usePagination";
 import { TablePagination } from "../components/TablePagination";
-import { extractVariables } from "../lib/templates.data";
+import { TemplateParamFields } from "../components/TemplateParamFields";
+import type { TemplateSendSpec } from "../lib/templates.data";
+import {
+  buildOutboundArgs,
+  initParamValues,
+  paramsComplete,
+  type ParamValues,
+} from "../lib/template-send";
 import { fetchMetaTemplates } from "../lib/templates.server";
 import {
   countSubscribed,
@@ -50,12 +57,11 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   const templates = templatesResult.ok
     ? templatesResult.templates
         .filter((t) => t.status === "approved")
-        .filter((t) => !t.buttonSpecs || t.buttonSpecs.length === 0)
         .map((t) => ({
           name: t.name,
           language: t.language,
-          variables: extractVariables(t.body),
           sampleValues: t.sampleValues ?? {},
+          sendSpec: t.sendSpec,
         }))
     : [];
   const templatesError = templatesResult.ok
@@ -89,10 +95,32 @@ export const action = async ({ request }: ActionFunctionArgs) => {
     } catch {
       variables = [];
     }
+    let header: { type: "text" | "image" | "video" | "document"; value: string } | undefined;
+    const rawHeader = String(form.get("header") ?? "");
+    if (rawHeader) {
+      try {
+        const h = JSON.parse(rawHeader);
+        if (h?.type && h?.value) header = h;
+      } catch {
+        /* ignore */
+      }
+    }
+    let buttons: { subType: string; index: string; parameters: unknown[] }[] = [];
+    try {
+      const b = JSON.parse(String(form.get("buttons") ?? "[]"));
+      if (Array.isArray(b)) buttons = b;
+    } catch {
+      /* ignore */
+    }
     if (!template) return { ok: false, error: "Pick a template." };
 
-    // Schedule for later → enqueue a job the poller sends at runAt.
+    // Schedule for later → enqueue a job the poller sends at runAt. The job
+    // queue only carries body variables, so rich (media/button) templates can't
+    // be scheduled yet — send those now instead.
     if (scheduleAt) {
+      if (header || buttons.length) {
+        return { ok: false, error: "Media/button templates can't be scheduled yet — send now instead." };
+      }
       const runAt = new Date(scheduleAt);
       if (Number.isNaN(runAt.getTime()) || runAt.getTime() < Date.now()) {
         return { ok: false, error: "Pick a future date/time to schedule." };
@@ -110,7 +138,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
       return { ok: true, scheduled: true };
     }
 
-    const result = await sendCampaign(shop, { campaignId, template, language, variables });
+    const result = await sendCampaign(shop, { campaignId, template, language, variables, header, buttons });
     return { ok: result.ok, sent: result.sent, failed: result.failed, capped: result.capped, error: result.error };
   }
 
@@ -312,7 +340,7 @@ function SendCampaignModal({
   onClose,
 }: {
   campaign: CampaignRow | null;
-  templates: { name: string; language: string; variables: string[]; sampleValues: Record<string, string> }[];
+  templates: { name: string; language: string; sampleValues: Record<string, string>; sendSpec?: TemplateSendSpec }[];
   templatesError: string | null;
   onClose: () => void;
 }) {
@@ -321,7 +349,7 @@ function SendCampaignModal({
   const fetcher = useFetcher<{ ok: boolean; sent?: number; failed?: number; capped?: boolean; scheduled?: boolean; error?: string }>();
   const sending = fetcher.state !== "idle";
   const [templateName, setTemplateName] = useState("");
-  const [values, setValues] = useState<Record<string, string>>({});
+  const [params, setParams] = useState<ParamValues>(() => initParamValues(undefined));
   const [when, setWhen] = useState<"now" | "later">("now");
   const [scheduleAt, setScheduleAt] = useState("");
 
@@ -330,20 +358,27 @@ function SendCampaignModal({
     [templates, templateName],
   );
 
+  // Rich (media/button) templates can't be scheduled — the job queue only
+  // carries body variables.
+  const needsRich = Boolean(
+    selected?.sendSpec &&
+      (["IMAGE", "VIDEO", "DOCUMENT"].includes(selected.sendSpec.headerFormat) ||
+        selected.sendSpec.headerHasVar ||
+        selected.sendSpec.buttons.some((b) => b.needsParam)),
+  );
+
   useEffect(() => {
-    if (campaign) {
-      setTemplateName(templates[0]?.name ?? "");
-      setValues({});
-    }
+    if (campaign) setTemplateName(templates[0]?.name ?? "");
   }, [campaign, templates]);
 
   useEffect(() => {
-    if (selected) {
-      const seed: Record<string, string> = {};
-      for (const v of selected.variables) seed[v] = selected.sampleValues[v] ?? "";
-      setValues(seed);
-    }
+    if (selected) setParams(initParamValues(selected.sendSpec, selected.sampleValues));
   }, [selected]);
+
+  // A rich template forces "send now" (can't be scheduled).
+  useEffect(() => {
+    if (needsRich) setWhen("now");
+  }, [needsRich]);
 
   useEffect(() => {
     if (fetcher.state === "idle" && fetcher.data) {
@@ -368,14 +403,16 @@ function SendCampaignModal({
 
   const send = () => {
     if (!campaign || !selected) return;
-    const ordered = selected.variables.map((v) => values[v] ?? "");
+    const args = buildOutboundArgs(selected.sendSpec, params);
     fetcher.submit(
       {
         intent: "send_campaign",
         campaignId: campaign.id,
         template: selected.name,
         language: selected.language,
-        variables: JSON.stringify(ordered),
+        variables: JSON.stringify(args.variables),
+        header: args.header ? JSON.stringify(args.header) : "",
+        buttons: JSON.stringify(args.buttons),
         scheduleAt: when === "later" ? scheduleAt : "",
       },
       { method: "POST" },
@@ -403,6 +440,7 @@ function SendCampaignModal({
           !selected ||
           noRecipients ||
           Boolean(templatesError) ||
+          !paramsComplete(selected?.sendSpec, params) ||
           (when === "later" && !scheduleAt),
       }}
       secondaryActions={[{ content: "Cancel", onAction: onClose }]}
@@ -448,31 +486,25 @@ function SendCampaignModal({
                   value={templateName}
                   onChange={setTemplateName}
                 />
-                {selected && selected.variables.length > 0 ? (
-                  <BlockStack gap="200">
-                    <Text as="span" variant="bodySm" tone="subdued">
-                      Variable values (applied to every recipient):
-                    </Text>
-                    {selected.variables.map((v) => (
-                      <TextField
-                        key={v}
-                        label={`{{${v}}}`}
-                        autoComplete="off"
-                        value={values[v] ?? ""}
-                        onChange={(val) => setValues((s) => ({ ...s, [v]: val }))}
-                      />
-                    ))}
-                  </BlockStack>
-                ) : null}
+                <TemplateParamFields
+                  spec={selected?.sendSpec}
+                  values={params}
+                  onChange={setParams}
+                />
 
                 <Select
                   label="When to send"
-                  options={[
-                    { label: "Send now", value: "now" },
-                    { label: "Schedule for later", value: "later" },
-                  ]}
+                  options={
+                    needsRich
+                      ? [{ label: "Send now", value: "now" }]
+                      : [
+                          { label: "Send now", value: "now" },
+                          { label: "Schedule for later", value: "later" },
+                        ]
+                  }
                   value={when}
                   onChange={(v) => setWhen(v as "now" | "later")}
+                  helpText={needsRich ? "Media/button templates can only be sent now." : undefined}
                 />
                 {when === "later" ? (
                   <TextField
