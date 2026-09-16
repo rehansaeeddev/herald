@@ -301,10 +301,13 @@ export default function TemplatesRoute() {
             selectedItemsCount={allResourcesSelected ? "All" : selectedResources.length}
             onSelectionChange={handleSelectionChange}
             promotedBulkActions={[
+              // `destructive` is honoured by BulkActionButton at runtime (red
+              // button) but isn't on the public BulkAction type, so cast it.
               {
                 content: "Delete",
+                destructive: true,
                 onAction: () => setShowBulkDelete(true),
-              },
+              } as { content: string; destructive: boolean; onAction: () => void },
             ]}
             sortable={[true, false, false, false, true, true]}
             sortColumnIndex={COL_INDEX[sortKey]}
