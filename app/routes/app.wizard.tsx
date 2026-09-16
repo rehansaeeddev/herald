@@ -1,5 +1,5 @@
 import type { LoaderFunctionArgs } from "react-router";
-import { useFetcher, useLoaderData } from "react-router";
+import { useFetcher, useLoaderData, useNavigate } from "react-router";
 import {
   Badge,
   Banner,
@@ -18,7 +18,7 @@ import {
   TextField,
 } from "@shopify/polaris";
 import { CheckCircleIcon } from "@shopify/polaris-icons";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { authenticate } from "../shopify.server";
 import { SectionHeading } from "../components/SectionHeading";
@@ -34,7 +34,8 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     metaAppId: process.env.META_APP_ID ?? "",
     metaConfigId: process.env.META_CONFIG_ID ?? "",
     connected: conn?.status === "connected",
-    phone: conn?.phoneNumber ?? conn?.phoneNumberId ?? "",
+    // Only the human-readable number — never the raw phone_number_id.
+    phone: conn?.phoneNumber ?? "",
   };
 };
 
@@ -51,7 +52,10 @@ const DEFAULT_AUTOMATIONS = ["order_confirmation", "shipping_update"];
 export default function WizardRoute() {
   const { metaAppId, metaConfigId, connected, phone } = useLoaderData<typeof loader>();
   const toast = useAppToast();
+  const navigate = useNavigate();
   const fetcher = useFetcher();
+  const testFetcher = useFetcher<{ ok: boolean; error?: string }>();
+  const testSending = testFetcher.state !== "idle";
 
   const [step, setStep] = useState<Step>(0);
   const [automations, setAutomations] = useState<string[]>(DEFAULT_AUTOMATIONS);
@@ -79,9 +83,23 @@ export default function WizardRoute() {
     [fetcher, toast],
   );
 
+  // Real test send result → mark the step done or surface Meta's error.
+  useEffect(() => {
+    if (testFetcher.state === "idle" && testFetcher.data) {
+      if (testFetcher.data.ok) {
+        setTestSent(true);
+        toast.success(`Test sent to ${testRecipient}.`);
+      } else {
+        toast.error(testFetcher.data.error ?? "Test send failed.");
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [testFetcher.state, testFetcher.data]);
+
   const goNext = () => {
     if (step === STEPS.length - 1) {
       toast.success("Setup complete. Herald is live.");
+      navigate("/app");
       return;
     }
     if (!canContinue) {
@@ -97,12 +115,17 @@ export default function WizardRoute() {
   const goBack = () => setStep((s) => Math.max(0, s - 1) as Step);
 
   const sendTest = () => {
-    if (!testRecipient.trim()) {
+    const to = testRecipient.trim();
+    if (!to) {
       toast.error("Enter a recipient WhatsApp number first.");
       return;
     }
-    setTestSent(true);
-    toast.success(`Test message sent to ${testRecipient}.`);
+    // Real send via the Cloud API — hello_world always delivers to a verified
+    // recipient with no open window, so it reliably proves the pipeline.
+    testFetcher.submit(
+      { intent: "send_test", to, template: "hello_world", language: "en_US" },
+      { method: "POST", action: "/api/whatsapp/send" },
+    );
   };
 
   return (
@@ -113,7 +136,10 @@ export default function WizardRoute() {
       secondaryActions={[
         {
           content: "Skip setup for now",
-          onAction: () => toast.success("Skipped — resume from the Dashboard banner anytime."),
+          onAction: () => {
+            toast.success("Skipped — resume from the Dashboard banner anytime.");
+            navigate("/app");
+          },
         },
       ]}
     >
@@ -158,6 +184,7 @@ export default function WizardRoute() {
                 onRecipient={setTestRecipient}
                 onSend={sendTest}
                 sent={testSent}
+                sending={testSending}
               />
             ) : null}
           </Layout.Section>
@@ -323,18 +350,20 @@ function TestStep({
   onRecipient,
   onSend,
   sent,
+  sending,
 }: {
   recipient: string;
   onRecipient: (v: string) => void;
   onSend: () => void;
   sent: boolean;
+  sending: boolean;
 }) {
   return (
     <Card>
       <BlockStack gap="400">
         <SectionHeading
           title="Send yourself a test"
-          subtitle="Uses the pre-approved order_confirmation template."
+          subtitle="Sends the approved hello_world template — the recipient must be verified on your number."
         />
         <TextField
           label="Recipient WhatsApp number"
@@ -344,7 +373,7 @@ function TestStep({
           placeholder="e.g. +92 300 1234567"
         />
         <InlineStack align="end">
-          <Button variant="primary" onClick={onSend}>
+          <Button variant="primary" onClick={onSend} loading={sending}>
             Send test message
           </Button>
         </InlineStack>
