@@ -28,6 +28,11 @@ import {
   type ContactRow,
 } from "../lib/contacts.server";
 
+// Shopify-hosted Polaris empty-state illustration — native to the admin, not a
+// decorative background.
+const EMPTY_ILLUSTRATION =
+  "https://cdn.shopify.com/s/files/1/0757/9955/files/empty-state.svg";
+
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   const { session } = await authenticate.admin(request);
   const { rows, metrics } = await listContacts(session.shop);
@@ -204,7 +209,7 @@ export default function ContactsRoute() {
             onSelectionChange={handleSelectionChange}
             emptyState={
               <Box padding="800">
-                <EmptyState heading="No contacts here yet" image="">
+                <EmptyState heading="No contacts here yet" image={EMPTY_ILLUSTRATION}>
                   <p>
                     Contacts appear as customers message your WhatsApp number or opt
                     in at checkout. Try another tab or clear your search.

@@ -57,6 +57,10 @@ const PANE_STYLE: CSSProperties = {
 
 const SCROLL_STYLE: CSSProperties = { flex: 1, overflowY: "auto", minHeight: 0 };
 
+// Shopify-hosted Polaris empty-state illustration (native to the admin).
+const EMPTY_ILLUSTRATION =
+  "https://cdn.shopify.com/s/files/1/0757/9955/files/empty-state.svg";
+
 type Filter = "all" | "unread";
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
@@ -298,7 +302,7 @@ export default function InboxRoute() {
                   <EmptyState
                     heading="No conversations yet"
                     action={{ content: "New conversation", onAction: () => setNewOpen(true) }}
-                    image=""
+                    image={EMPTY_ILLUSTRATION}
                   >
                     <p>Start a thread with a customer, or wait for an inbound message once webhooks are live.</p>
                   </EmptyState>
@@ -308,7 +312,7 @@ export default function InboxRoute() {
                   <EmptyState
                     heading="Nothing matches"
                     action={{ content: "Clear filters", onAction: () => { setFilter("all"); setQuery(""); } }}
-                    image=""
+                    image={EMPTY_ILLUSTRATION}
                   >
                     <p>Try clearing the filter or searching by phone number.</p>
                   </EmptyState>
