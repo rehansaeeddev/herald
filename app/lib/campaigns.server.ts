@@ -1,6 +1,7 @@
 import db from "../db.server";
 import { recordOutbound, startConversation } from "./conversation.server";
 import { sendTemplateMessage } from "./whatsapp.server";
+import { getSegmentCriteria, resolveSegmentContacts } from "./segments.server";
 
 /**
  * Read/write helpers for the Campaigns page (one-off broadcasts to a segment).
@@ -15,6 +16,8 @@ export type CampaignRow = {
   audience: string; // segment + schedule/sent subline
   status: "draft" | "scheduled" | "sending" | "sent" | "failed";
   recipients: number;
+  recipientCount: number; // how many it WILL reach (segment or all opted-in)
+  segmentId: string | null;
   readRate: number | null;
   clickRate: number | null;
   revenueCents: number;
@@ -56,16 +59,29 @@ export async function listCampaigns(
     orderBy: { updatedAt: "desc" },
   });
 
-  const rows: CampaignRow[] = campaigns.map((c) => ({
-    id: c.id,
-    name: c.name,
-    audience: audienceLine(c),
-    status: (c.status as CampaignRow["status"]) ?? "draft",
-    recipients: c.sentCount,
-    readRate: c.sentCount ? Math.round((c.deliveredCount / c.sentCount) * 100) : null,
-    clickRate: c.sentCount ? Math.round((c.repliedCount / c.sentCount) * 100) : null,
-    revenueCents: c.revenueCents,
-  }));
+  // "All opted-in" count, computed once and reused for segmentless campaigns.
+  const allOptedIn = await countSubscribed(shop);
+
+  const rows: CampaignRow[] = [];
+  for (const c of campaigns) {
+    let recipientCount = allOptedIn;
+    if (c.segmentId) {
+      const criteria = await getSegmentCriteria(shop, c.segmentId);
+      recipientCount = criteria ? (await resolveSegmentContacts(shop, criteria)).length : 0;
+    }
+    rows.push({
+      id: c.id,
+      name: c.name,
+      audience: audienceLine(c),
+      status: (c.status as CampaignRow["status"]) ?? "draft",
+      recipients: c.sentCount,
+      recipientCount,
+      segmentId: c.segmentId,
+      readRate: c.sentCount ? Math.round((c.deliveredCount / c.sentCount) * 100) : null,
+      clickRate: c.sentCount ? Math.round((c.repliedCount / c.sentCount) * 100) : null,
+      revenueCents: c.revenueCents,
+    });
+  }
 
   const since = new Date(Date.now() - 30 * 86400000);
   const recent = campaigns.filter((c) => c.sentAt && c.sentAt >= since);
@@ -84,10 +100,13 @@ export async function listCampaigns(
   };
 }
 
-/** Create a draft campaign. */
-export async function createCampaign(shop: string, input: { name: string }) {
+/** Create a draft campaign (optionally targeting a segment). */
+export async function createCampaign(
+  shop: string,
+  input: { name: string; segmentId?: string | null },
+) {
   return db.campaign.create({
-    data: { shop, name: input.name, status: "draft" },
+    data: { shop, name: input.name, status: "draft", segmentId: input.segmentId ?? null },
   });
 }
 
@@ -133,10 +152,16 @@ export async function sendCampaign(
   if (!input.template) {
     return { ok: false, sent: 0, failed: 0, total: 0, capped: false, error: "Pick a template." };
   }
-  const contacts = await db.contact.findMany({
-    where: { shop, consentStatus: "subscribed" },
-    take: MAX_BROADCAST + 1,
-  });
+  // Resolve recipients: a targeted segment, or all opted-in. Consent is enforced
+  // in both paths (segments are opted-in only; the fallback filters subscribed).
+  const campaign = await db.campaign.findFirst({ where: { shop, id: input.campaignId } });
+  let contacts;
+  if (campaign?.segmentId) {
+    const criteria = await getSegmentCriteria(shop, campaign.segmentId);
+    contacts = criteria ? await resolveSegmentContacts(shop, criteria) : [];
+  } else {
+    contacts = await db.contact.findMany({ where: { shop, consentStatus: "subscribed" } });
+  }
   const capped = contacts.length > MAX_BROADCAST;
   const batch = capped ? contacts.slice(0, MAX_BROADCAST) : contacts;
 

@@ -1,215 +1,235 @@
-import type { LoaderFunctionArgs } from "react-router";
-import { useLoaderData } from "react-router";
+import type { ActionFunctionArgs, LoaderFunctionArgs } from "react-router";
+import { useFetcher, useLoaderData } from "react-router";
 import {
   Badge,
   BlockStack,
   Box,
   Button,
   Card,
-  ChoiceList,
-  InlineStack,
-  Layout,
+  EmptyState,
+  IndexTable,
+  Modal,
   Page,
-  Select,
-  Tag,
   Text,
   TextField,
 } from "@shopify/polaris";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { authenticate } from "../shopify.server";
-import { SectionHeading } from "../components/SectionHeading";
 import { useAppToast } from "../hooks/useAppToast";
+import {
+  createSegment,
+  deleteSegment,
+  listSegments,
+  type SegmentCriteria,
+} from "../lib/segments.server";
 
-type Segment = {
-  id: string;
-  name: string;
-  count: number;
-  criteria: string[];
-  system?: boolean;
-};
+const EMPTY_ILLUSTRATION = "/empty-state.svg";
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
-  await authenticate.admin(request);
-  return {
-    segments: [
-      { id: "all", name: "All opted-in customers", count: 4128, criteria: ["opt_in = true"], system: true },
-      { id: "vip", name: "VIP customers", count: 214, criteria: ["tag = VIP"] },
-      { id: "repeat", name: "Repeat buyers (3+)", count: 512, criteria: ["orders >= 3"] },
-      { id: "first_time", name: "First-time buyers", count: 1204, criteria: ["orders = 1"] },
-      { id: "abandoned", name: "Abandoned cart last 7d", count: 88, criteria: ["cart_abandoned_at within 7d"] },
-      { id: "high_value", name: "High-value carts", count: 62, criteria: ["cart_value_gt_50 = true"] },
-    ] as Segment[],
-  };
+  const { session } = await authenticate.admin(request);
+  const segments = await listSegments(session.shop);
+  return { segments };
+};
+
+export const action = async ({ request }: ActionFunctionArgs) => {
+  const { session } = await authenticate.admin(request);
+  const shop = session.shop;
+  const form = await request.formData();
+  const intent = String(form.get("intent"));
+
+  if (intent === "create") {
+    const name = String(form.get("name") ?? "").trim();
+    if (!name) return { ok: false, error: "Name your segment." };
+    const criteria: SegmentCriteria = {};
+    const minOrders = Number(form.get("minOrders") ?? 0);
+    const minSpend = Number(form.get("minSpend") ?? 0);
+    const tag = String(form.get("tag") ?? "").trim();
+    if (minOrders > 0) criteria.minOrders = minOrders;
+    if (minSpend > 0) criteria.minSpendCents = Math.round(minSpend * 100);
+    if (tag) criteria.tag = tag;
+    await createSegment(shop, { name, criteria });
+    return { ok: true, created: true };
+  }
+
+  if (intent === "delete") {
+    const id = String(form.get("id") ?? "");
+    if (id) await deleteSegment(shop, id);
+    return { ok: true, deleted: true };
+  }
+
+  return { ok: false, error: "Unknown action." };
 };
 
 export default function SegmentsRoute() {
   const { segments } = useLoaderData<typeof loader>();
   const toast = useAppToast();
-
-  const [showNew, setShowNew] = useState(false);
-  const [name, setName] = useState("");
-  const [conditions, setConditions] = useState<string[]>(["cart_value_gt_50"]);
-  const [conditionType, setConditionType] = useState("cart_value_gt_50");
+  const [createOpen, setCreateOpen] = useState(false);
+  const deleteFetcher = useFetcher();
 
   return (
     <Page
       title="Segments"
-      subtitle="Reusable groups of contacts — target them from Campaigns or Automations."
-      backAction={{ content: "Dashboard", url: "/app" }}
-      primaryAction={{
-        content: showNew ? "Cancel" : "New segment",
-        onAction: () => setShowNew((v) => !v),
-      }}
+      subtitle="Reusable, opted-in contact groups to target campaigns."
+      primaryAction={{ content: "Create segment", onAction: () => setCreateOpen(true) }}
     >
-      <BlockStack gap="500">
-        <Layout>
-          <Layout.Section>
-            <Card>
-              <BlockStack gap="400">
-                <SectionHeading title="Your segments" />
-                <BlockStack gap="200">
-                  {segments.map((s) => (
-                    <SegmentRow key={s.id} segment={s} />
-                  ))}
-                </BlockStack>
-              </BlockStack>
-            </Card>
-          </Layout.Section>
-        </Layout>
-
-        {showNew ? (
-          <Card>
-            <BlockStack gap="400">
-              <SectionHeading title="Build a segment" subtitle="Herald recalculates who matches every 5 minutes." />
-              <TextField
-                label="Segment name"
-                autoComplete="off"
-                value={name}
-                onChange={setName}
-                placeholder="e.g. Recently browsed shoes"
-              />
-              <BlockStack gap="150">
-                <Text as="span" variant="bodyMd" fontWeight="semibold">
-                  Conditions
-                </Text>
-                <InlineStack gap="150" wrap>
-                  {conditions.map((c) => (
-                    <Tag key={c} onRemove={() => setConditions((cs) => cs.filter((x) => x !== c))}>
-                      {conditionLabel(c)}
-                    </Tag>
-                  ))}
-                </InlineStack>
-                <InlineStack gap="200" wrap>
-                  <div style={{ minWidth: 280 }}>
-                    <Select
-                      label="Add condition"
-                      value={conditionType}
-                      onChange={setConditionType}
-                      options={[
-                        { label: "Cart value > $50", value: "cart_value_gt_50" },
-                        { label: "Orders ≥ 3", value: "orders_gte_3" },
-                        { label: "Tag = VIP", value: "tag_vip" },
-                        { label: "Last order within 30 days", value: "last_order_30d" },
-                        { label: "Never opened WhatsApp reply", value: "never_replied" },
-                      ]}
-                    />
+      <Card padding="0">
+        {segments.length === 0 ? (
+          <Box padding="800">
+            <EmptyState
+              heading="No segments yet"
+              image={EMPTY_ILLUSTRATION}
+              action={{ content: "Create segment", onAction: () => setCreateOpen(true) }}
+            >
+              <p>
+                Group opted-in customers by orders, spend or tags, then broadcast to
+                just that group from Campaigns.
+              </p>
+            </EmptyState>
+          </Box>
+        ) : (
+          <IndexTable
+            resourceName={{ singular: "segment", plural: "segments" }}
+            itemCount={segments.length}
+            selectable={false}
+            headings={[
+              { title: "Segment" },
+              { title: "Criteria" },
+              { title: "Members", alignment: "end" },
+              { title: "" },
+            ]}
+          >
+            {segments.map((s, i) => (
+              <IndexTable.Row id={s.id} key={s.id} position={i}>
+                <IndexTable.Cell>
+                  <Text as="span" variant="bodyMd" fontWeight="semibold">{s.name}</Text>
+                </IndexTable.Cell>
+                <IndexTable.Cell>
+                  <Badge>{s.criteriaLabel}</Badge>
+                </IndexTable.Cell>
+                <IndexTable.Cell>
+                  <Text as="span" variant="bodyMd" alignment="end" numeric>
+                    {s.count.toLocaleString()}
+                  </Text>
+                </IndexTable.Cell>
+                <IndexTable.Cell>
+                  <div onClick={(e) => e.stopPropagation()} role="presentation">
+                    <Button
+                      size="slim"
+                      tone="critical"
+                      variant="tertiary"
+                      loading={deleteFetcher.state !== "idle"}
+                      onClick={() =>
+                        deleteFetcher.submit({ intent: "delete", id: s.id }, { method: "POST" })
+                      }
+                    >
+                      Delete
+                    </Button>
                   </div>
-                  <Button
-                    onClick={() => {
-                      setConditions((cs) =>
-                        cs.includes(conditionType) ? cs : [...cs, conditionType],
-                      );
-                      toast.success("Condition added.");
-                    }}
-                  >
-                    Add
-                  </Button>
-                </InlineStack>
-              </BlockStack>
-              <InlineStack align="end" gap="200">
-                <Button onClick={() => setShowNew(false)}>Cancel</Button>
-                <Button
-                  variant="primary"
-                  onClick={() => {
-                    if (!name.trim()) {
-                      toast.error("Give the segment a name.");
-                      return;
-                    }
-                    toast.success(`Segment "${name}" saved · calculating audience…`);
-                    setShowNew(false);
-                    setName("");
-                  }}
-                >
-                  Save segment
-                </Button>
-              </InlineStack>
-            </BlockStack>
-          </Card>
-        ) : null}
-      </BlockStack>
+                </IndexTable.Cell>
+              </IndexTable.Row>
+            ))}
+          </IndexTable>
+        )}
+      </Card>
+
+      <CreateSegmentModal
+        open={createOpen}
+        onClose={() => setCreateOpen(false)}
+        onCreated={() => {
+          setCreateOpen(false);
+          toast.success("Segment created.");
+        }}
+      />
     </Page>
   );
 }
 
-function SegmentRow({ segment }: { segment: Segment }) {
+function CreateSegmentModal({
+  open,
+  onClose,
+  onCreated,
+}: {
+  open: boolean;
+  onClose: () => void;
+  onCreated: () => void;
+}) {
   const toast = useAppToast();
-  return (
-    <Box
-      background="bg-surface"
-      borderColor="border"
-      borderWidth="025"
-      borderRadius="300"
-      padding="400"
-    >
-      <InlineStack align="space-between" blockAlign="center" gap="300" wrap>
-        <BlockStack gap="100">
-          <InlineStack gap="200" blockAlign="center">
-            <Text as="span" variant="bodyMd" fontWeight="semibold">
-              {segment.name}
-            </Text>
-            {segment.system ? <Badge>System</Badge> : null}
-          </InlineStack>
-          <Text as="span" tone="subdued" variant="bodySm">
-            {segment.count.toLocaleString()} contacts · {segment.criteria.join(" AND ")}
-          </Text>
-        </BlockStack>
-        <InlineStack gap="150">
-          <Button
-            onClick={() =>
-              toast.success(`Preview: ${segment.count.toLocaleString()} contacts match.`)
-            }
-          >
-            Preview
-          </Button>
-          <Button url="/app/campaigns">Send campaign</Button>
-          <Button
-            disabled={segment.system}
-            onClick={() => toast.success(`${segment.name} deleted.`)}
-            tone="critical"
-            variant="tertiary"
-          >
-            Delete
-          </Button>
-        </InlineStack>
-      </InlineStack>
-    </Box>
-  );
-}
+  const fetcher = useFetcher<{ ok: boolean; error?: string; created?: boolean }>();
+  const [name, setName] = useState("");
+  const [minOrders, setMinOrders] = useState("");
+  const [minSpend, setMinSpend] = useState("");
+  const [tag, setTag] = useState("");
 
-function conditionLabel(c: string): string {
-  switch (c) {
-    case "cart_value_gt_50":
-      return "Cart value > $50";
-    case "orders_gte_3":
-      return "Orders ≥ 3";
-    case "tag_vip":
-      return "Tag = VIP";
-    case "last_order_30d":
-      return "Last order within 30 days";
-    case "never_replied":
-      return "Never replied";
-    default:
-      return c;
-  }
+  useEffect(() => {
+    if (fetcher.state === "idle" && fetcher.data) {
+      if (fetcher.data.created) {
+        setName("");
+        setMinOrders("");
+        setMinSpend("");
+        setTag("");
+        onCreated();
+      } else if (!fetcher.data.ok) {
+        toast.error(fetcher.data.error ?? "Couldn’t create segment.");
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fetcher.state, fetcher.data]);
+
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      title="Create segment"
+      primaryAction={{
+        content: "Create",
+        loading: fetcher.state !== "idle",
+        onAction: () =>
+          fetcher.submit(
+            { intent: "create", name, minOrders, minSpend, tag },
+            { method: "POST" },
+          ),
+      }}
+      secondaryActions={[{ content: "Cancel", onAction: onClose }]}
+    >
+      <Modal.Section>
+        <BlockStack gap="300">
+          <Text as="p" tone="subdued" variant="bodyMd">
+            Every segment is opted-in only. Add any of these filters to narrow it —
+            leave them blank for “all opted-in.”
+          </Text>
+          <TextField
+            label="Name"
+            autoComplete="off"
+            value={name}
+            onChange={setName}
+            placeholder="e.g. VIP buyers"
+          />
+          <TextField
+            label="Minimum orders"
+            type="number"
+            autoComplete="off"
+            value={minOrders}
+            onChange={setMinOrders}
+            placeholder="e.g. 3"
+          />
+          <TextField
+            label="Minimum lifetime spend ($)"
+            type="number"
+            autoComplete="off"
+            value={minSpend}
+            onChange={setMinSpend}
+            placeholder="e.g. 200"
+          />
+          <TextField
+            label="Has tag"
+            autoComplete="off"
+            value={tag}
+            onChange={setTag}
+            placeholder="e.g. vip"
+          />
+        </BlockStack>
+      </Modal.Section>
+    </Modal>
+  );
 }

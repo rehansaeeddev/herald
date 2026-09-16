@@ -34,15 +34,17 @@ import {
   type CampaignRow,
 } from "../lib/campaigns.server";
 import { enqueueJob } from "../lib/scheduler.server";
+import { segmentOptions } from "../lib/segments.server";
 
 const EMPTY_ILLUSTRATION = "/empty-state.svg";
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   const { session } = await authenticate.admin(request);
   const shop = session.shop;
-  const [{ rows, metrics }, subscribedCount, templatesResult] = await Promise.all([
+  const [{ rows, metrics }, subscribedCount, segments, templatesResult] = await Promise.all([
     listCampaigns(shop),
     countSubscribed(shop),
+    segmentOptions(shop),
     fetchMetaTemplates(shop).catch(() => ({ ok: false as const, error: "unreachable" })),
   ]);
   const templates = templatesResult.ok
@@ -59,7 +61,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   const templatesError = templatesResult.ok
     ? null
     : `Couldn’t load templates from Meta: ${templatesResult.error}`;
-  return { rows, metrics, subscribedCount, templates, templatesError };
+  return { rows, metrics, subscribedCount, segments, templates, templatesError };
 };
 
 export const action = async ({ request }: ActionFunctionArgs) => {
@@ -70,8 +72,9 @@ export const action = async ({ request }: ActionFunctionArgs) => {
 
   if (intent === "create") {
     const name = String(form.get("name") ?? "").trim();
+    const segmentId = String(form.get("segmentId") ?? "") || null;
     if (!name) return { ok: false, error: "Give the campaign a name." };
-    await createCampaign(shop, { name });
+    await createCampaign(shop, { name, segmentId });
     return { ok: true, created: true };
   }
 
@@ -126,7 +129,7 @@ function formatMoney(cents: number): string {
 }
 
 export default function CampaignsRoute() {
-  const { rows, metrics, subscribedCount, templates, templatesError } = useLoaderData<typeof loader>();
+  const { rows, metrics, segments, templates, templatesError } = useLoaderData<typeof loader>();
   const toast = useAppToast();
   const [tab, setTab] = useState(0);
   const [createOpen, setCreateOpen] = useState(false);
@@ -284,6 +287,7 @@ export default function CampaignsRoute() {
 
       <CreateCampaignModal
         open={createOpen}
+        segments={segments}
         onClose={() => setCreateOpen(false)}
         onCreated={() => {
           setCreateOpen(false);
@@ -295,7 +299,6 @@ export default function CampaignsRoute() {
         campaign={sendTarget}
         templates={templates}
         templatesError={templatesError}
-        subscribedCount={subscribedCount}
         onClose={() => setSendTarget(null)}
       />
     </Page>
@@ -306,15 +309,14 @@ function SendCampaignModal({
   campaign,
   templates,
   templatesError,
-  subscribedCount,
   onClose,
 }: {
   campaign: CampaignRow | null;
   templates: { name: string; language: string; variables: string[]; sampleValues: Record<string, string> }[];
   templatesError: string | null;
-  subscribedCount: number;
   onClose: () => void;
 }) {
+  const subscribedCount = campaign?.recipientCount ?? 0;
   const toast = useAppToast();
   const fetcher = useFetcher<{ ok: boolean; sent?: number; failed?: number; capped?: boolean; scheduled?: boolean; error?: string }>();
   const sending = fetcher.state !== "idle";
@@ -520,21 +522,25 @@ function StatusBadge({ status }: { status: CampaignRow["status"] }) {
 
 function CreateCampaignModal({
   open,
+  segments,
   onClose,
   onCreated,
 }: {
   open: boolean;
+  segments: { id: string; label: string; count: number }[];
   onClose: () => void;
   onCreated: () => void;
 }) {
   const toast = useAppToast();
   const fetcher = useFetcher<{ ok: boolean; error?: string; created?: boolean }>();
   const [name, setName] = useState("");
+  const [segmentId, setSegmentId] = useState("");
 
   useEffect(() => {
     if (fetcher.state === "idle" && fetcher.data) {
       if (fetcher.data.created) {
         setName("");
+        setSegmentId("");
         onCreated();
       } else if (!fetcher.data.ok) {
         toast.error(fetcher.data.error ?? "Couldn’t create campaign.");
@@ -551,15 +557,15 @@ function CreateCampaignModal({
       primaryAction={{
         content: "Create draft",
         loading: fetcher.state !== "idle",
-        onAction: () => fetcher.submit({ intent: "create", name }, { method: "POST" }),
+        onAction: () => fetcher.submit({ intent: "create", name, segmentId }, { method: "POST" }),
       }}
       secondaryActions={[{ content: "Cancel", onAction: onClose }]}
     >
       <Modal.Section>
         <BlockStack gap="300">
           <Text as="p" tone="subdued" variant="bodyMd">
-            Name your broadcast to get started. You’ll pick the segment, template and
-            schedule when the send flow is wired up — for now it saves as a draft.
+            Name your broadcast and choose who it targets. You’ll pick the template
+            and schedule when you send it.
           </Text>
           <TextField
             label="Campaign name"
@@ -567,6 +573,16 @@ function CreateCampaignModal({
             value={name}
             onChange={setName}
             placeholder="e.g. Eid sale · 20% off"
+          />
+          <Select
+            label="Audience"
+            value={segmentId}
+            onChange={setSegmentId}
+            options={[
+              { label: "All opted-in contacts", value: "" },
+              ...segments.map((s) => ({ label: s.label, value: s.id })),
+            ]}
+            helpText="Create segments in the Segments page to target subsets."
           />
           <Text as="p" tone="subdued" variant="bodySm">
             Campaigns only send to contacts with documented opt-in — everyone else is

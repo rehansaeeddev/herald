@@ -44,11 +44,11 @@ export default function App() {
         <Link to="/app/carts">Carts &amp; orders</Link>
         <Link to="/app/automations">Automations</Link>
         <Link to="/app/campaigns">Campaigns</Link>
+        <Link to="/app/segments">Segments</Link>
         <Link to="/app/templates">Templates</Link>
         <Link to="/app/settings">Settings</Link>
         {/* Parked — re-enable after the basic WBA API + Meta work:
         <Link to="/app/chatbot">AI Chatbot</Link>
-        <Link to="/app/segments">Segments</Link>
         <Link to="/app/analytics">Analytics</Link>
         <Link to="/app/team">Team</Link>
         <Link to="/app/integrations">Integrations</Link>
