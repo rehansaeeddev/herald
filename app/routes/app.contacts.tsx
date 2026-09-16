@@ -190,6 +190,7 @@ export default function ContactsRoute() {
             }))}
             selected={selectedTab}
             onSelect={setSelectedTab}
+            canCreateNewView={false}
             filters={[]}
             onClearAll={() => setQuery("")}
             sortOptions={sortOptions}
@@ -248,7 +249,10 @@ export default function ContactsRoute() {
                   </BlockStack>
                 </IndexTable.Cell>
                 <IndexTable.Cell>
-                  <BlockStack gap="050">
+                  {/* inlineAlign start → the badge hugs its text instead of
+                      stretching to fill the column (BlockStack stretches by
+                      default). */}
+                  <BlockStack gap="050" inlineAlign="start">
                     <ConsentBadge consent={c.consent} />
                     {c.consentSource ? (
                       <Text as="span" tone="subdued" variant="bodySm">{c.consentSource}</Text>
