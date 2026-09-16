@@ -73,10 +73,83 @@ export async function getConnectionSecret(
 
   const c = await db.whatsAppConnection.findUnique({ where: { shop } });
   if (!c) return null;
-  return {
-    phoneNumberId: c.phoneNumberId,
-    token: c.accessTokenEncrypted ? decryptSecret(c.accessTokenEncrypted) : null,
-  };
+  let token = c.accessTokenEncrypted ? decryptSecret(c.accessTokenEncrypted) : null;
+
+  // Lazy 60-day token refresh: if the stored token is near expiry, exchange it
+  // for a fresh long-lived token and persist it. No cron needed — this runs on
+  // the next send/use before the token would have died. Best-effort: on failure
+  // we keep using the current token.
+  if (token && needsRefresh(c.tokenExpiresAt)) {
+    const refreshed = await refreshLongLivedToken(token);
+    if (refreshed) {
+      token = refreshed.token;
+      await db.whatsAppConnection.update({
+        where: { shop },
+        data: {
+          accessTokenEncrypted: encryptSecret(refreshed.token),
+          tokenExpiresAt: refreshed.expiresAt,
+        },
+      });
+    }
+  }
+
+  return { phoneNumberId: c.phoneNumberId, token };
+}
+
+/** Refresh when a stored token is within this window of expiring. */
+const REFRESH_THRESHOLD_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
+
+function needsRefresh(expiresAt: Date | null): boolean {
+  if (!expiresAt) return false;
+  return expiresAt.getTime() - Date.now() < REFRESH_THRESHOLD_MS;
+}
+
+/**
+ * Exchanges a long-lived token for a fresh one via Meta's fb_exchange_token
+ * grant (extends the ~60-day window). Needs META_APP_ID/SECRET. Returns null on
+ * any failure so callers fall back to the existing token.
+ */
+async function refreshLongLivedToken(
+  current: string,
+): Promise<{ token: string; expiresAt: Date | null } | null> {
+  const clientId = process.env.META_APP_ID;
+  const clientSecret = process.env.META_APP_SECRET;
+  if (!clientId || !clientSecret) return null;
+  try {
+    const url =
+      `https://graph.facebook.com/v23.0/oauth/access_token` +
+      `?grant_type=fb_exchange_token&client_id=${clientId}` +
+      `&client_secret=${clientSecret}&fb_exchange_token=${encodeURIComponent(current)}`;
+    const res = await fetch(url);
+    const data = (await res.json()) as { access_token?: string; expires_in?: number };
+    if (!res.ok || !data.access_token) return null;
+    const expiresAt = data.expires_in
+      ? new Date(Date.now() + data.expires_in * 1000)
+      : null;
+    return { token: data.access_token, expiresAt };
+  } catch (err) {
+    console.error("[connection] token refresh failed", err);
+    return null;
+  }
+}
+
+/**
+ * Public trigger for a scheduled job (if one is added later): refresh the token
+ * for a shop if it's near expiry. Safe to call often — it no-ops unless needed.
+ */
+export async function refreshConnectionTokenIfNeeded(shop: string): Promise<void> {
+  const c = await db.whatsAppConnection.findUnique({ where: { shop } });
+  if (!c?.accessTokenEncrypted || !needsRefresh(c.tokenExpiresAt)) return;
+  const refreshed = await refreshLongLivedToken(decryptSecret(c.accessTokenEncrypted));
+  if (refreshed) {
+    await db.whatsAppConnection.update({
+      where: { shop },
+      data: {
+        accessTokenEncrypted: encryptSecret(refreshed.token),
+        tokenExpiresAt: refreshed.expiresAt,
+      },
+    });
+  }
 }
 
 /** Generates a per-shop webhook verify token (stable once created). */

@@ -33,6 +33,7 @@ import {
   markConversationRead,
   recordOutbound,
   resolveConversation,
+  setContactOptIn,
   startConversation,
   type ConversationThread,
 } from "../lib/conversation.server";
@@ -124,6 +125,14 @@ export const action = async ({ request }: ActionFunctionArgs) => {
       status: result.ok ? "sent" : "failed",
     });
     return { ok: result.ok, error: result.ok ? undefined : result.error };
+  }
+
+  // Record or withdraw a contact's marketing consent (opt-in).
+  if (intent === "set_optin") {
+    const waId = String(form.get("waId") ?? "");
+    const optIn = String(form.get("optIn") ?? "") === "true";
+    if (waId) await setContactOptIn(shop, waId, optIn);
+    return { ok: true };
   }
 
   // Mark a conversation resolved (closed).
@@ -507,6 +516,8 @@ function Stat({ label, value }: { label: string; value: string }) {
 /** Right-hand Shopify customer panel. */
 function CustomerContext({ thread }: { thread: ConversationThread }) {
   const adminId = thread.shopifyCustomerId?.split("/").pop();
+  const optInFetcher = useFetcher();
+  const optInBusy = optInFetcher.state !== "idle";
   return (
     <div style={{ flex: "0 0 320px", maxWidth: 320, minWidth: 0, display: "flex" }}>
       <div style={PANE_STYLE}>
@@ -544,6 +555,39 @@ function CustomerContext({ thread }: { thread: ConversationThread }) {
                 <Stat label="Orders" value={String(thread.ordersCount)} />
                 <Stat label="Customer since" value={thread.customerSince ?? "—"} />
               </InlineStack>
+
+              <Divider />
+
+              {/* Marketing consent (Tier 1 — required before marketing sends). */}
+              <BlockStack gap="200">
+                <Text as="h3" variant="headingSm">Marketing consent</Text>
+                <InlineStack align="space-between" blockAlign="center" gap="200">
+                  <Badge tone={thread.optIn ? "success" : "warning"}>
+                    {thread.optIn
+                      ? `Opted in${thread.optInLabel ? ` · ${thread.optInLabel}` : ""}`
+                      : "Not opted in"}
+                  </Badge>
+                  <Button
+                    size="slim"
+                    loading={optInBusy}
+                    onClick={() =>
+                      optInFetcher.submit(
+                        {
+                          intent: "set_optin",
+                          waId: thread.waId,
+                          optIn: String(!thread.optIn),
+                        },
+                        { method: "POST", action: "/app/inbox" },
+                      )
+                    }
+                  >
+                    {thread.optIn ? "Withdraw" : "Mark opted in"}
+                  </Button>
+                </InlineStack>
+                <Text as="p" tone="subdued" variant="bodySm">
+                  Only send marketing templates to customers who have opted in.
+                </Text>
+              </BlockStack>
 
               <Divider />
 

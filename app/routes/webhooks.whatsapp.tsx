@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import type { ActionFunctionArgs, LoaderFunctionArgs } from "react-router";
 import {
   enrichContactFromShopify,
@@ -5,6 +6,25 @@ import {
   resolveShopByPhoneNumberId,
   updateMessageStatus,
 } from "../lib/conversation.server";
+
+/**
+ * Verifies Meta's X-Hub-Signature-256 over the raw request body using the app
+ * secret. Meta HMAC-SHA256s the exact payload bytes; a mismatch means the POST
+ * didn't come from Meta (or was tampered with) and must be rejected.
+ */
+function verifyMetaSignature(
+  raw: string,
+  header: string | null,
+  secret: string,
+): boolean {
+  if (!header) return false;
+  const expected =
+    "sha256=" +
+    crypto.createHmac("sha256", secret).update(raw, "utf8").digest("hex");
+  const got = Buffer.from(header);
+  const want = Buffer.from(expected);
+  return got.length === want.length && crypto.timingSafeEqual(got, want);
+}
 
 /**
  * Meta WhatsApp Cloud API webhook (public — called by Meta, not Shopify).
@@ -28,6 +48,23 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
 
 export const action = async ({ request }: ActionFunctionArgs) => {
   const raw = await request.text();
+
+  // Reject forged webhooks. Enforced whenever the app secret is configured;
+  // if it's missing (local dev without a secret) we log and skip so testing
+  // isn't blocked — set META_APP_SECRET in every real environment.
+  const secret = process.env.META_APP_SECRET;
+  if (secret) {
+    const sig = request.headers.get("x-hub-signature-256");
+    if (!verifyMetaSignature(raw, sig, secret)) {
+      console.warn("[wa webhook] rejected: invalid X-Hub-Signature-256");
+      return new Response("invalid signature", { status: 403 });
+    }
+  } else {
+    console.warn(
+      "[wa webhook] META_APP_SECRET not set — skipping signature verification",
+    );
+  }
+
   let payload: WebhookPayload;
   try {
     payload = JSON.parse(raw);

@@ -43,6 +43,10 @@ export type ConversationThread = {
   customerSince: string | null;
   tags: string[];
   shopifyCustomerId: string | null;
+  /** Marketing consent — required by Meta before sending marketing templates. */
+  optIn: boolean;
+  optInSource: string | null;
+  optInLabel: string | null;
   windowOpen: boolean;
   windowLabel: string | null;
   messages: ThreadMessage[];
@@ -92,6 +96,9 @@ export async function getConversationThread(
     customerSince: formatMonthYear(c.contact.createdAt),
     tags: asStringArray(c.contact.tags),
     shopifyCustomerId: c.contact.shopifyCustomerId,
+    optIn: c.contact.optIn,
+    optInSource: c.contact.optInSource,
+    optInLabel: c.contact.optInAt ? formatMonthYear(c.contact.optInAt) : null,
     windowOpen,
     windowLabel: windowOpen ? windowRemainingLabel(c.windowExpiresAt!) : null,
     messages: c.messages.map((m) => ({
@@ -293,6 +300,23 @@ export async function markConversationRead(
     orderBy: { timestamp: "desc" },
   });
   return lastInbound?.waMessageId ?? null;
+}
+
+/** Records (or withdraws) a contact's marketing consent. */
+export async function setContactOptIn(
+  shop: string,
+  waId: string,
+  optIn: boolean,
+  source = "manual",
+) {
+  return db.contact.updateMany({
+    where: { shop, waId },
+    data: {
+      optIn,
+      optInSource: optIn ? source : null,
+      optInAt: optIn ? new Date() : null,
+    },
+  });
 }
 
 /** Marks a conversation resolved (closed) and clears its unread flag. */
