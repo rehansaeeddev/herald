@@ -1,310 +1,350 @@
-import type { LoaderFunctionArgs } from "react-router";
-import { useLoaderData } from "react-router";
+import type { ActionFunctionArgs, LoaderFunctionArgs } from "react-router";
+import { useFetcher, useLoaderData } from "react-router";
 import {
-  ActionList,
   Badge,
   BlockStack,
   Box,
   Button,
   Card,
-  ChoiceList,
+  EmptyState,
+  IndexTable,
   InlineGrid,
   InlineStack,
+  Modal,
   Page,
-  Popover,
   Select,
   Text,
   TextField,
 } from "@shopify/polaris";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { authenticate } from "../shopify.server";
-import { SectionHeading } from "../components/SectionHeading";
-import { AutomationStatus } from "../components/StatusBadge";
 import { useAppToast } from "../hooks/useAppToast";
+import {
+  createAutomation,
+  listAutomations,
+  setAutomationStatus,
+  type AutomationRow,
+} from "../lib/automations.server";
 
-type Automation = {
-  id: string;
-  name: string;
-  status: "active" | "paused" | "draft";
-  sends?: number;
-  lastSent?: string;
-  extra?: string;
-  editable?: boolean;
-};
+const EMPTY_ILLUSTRATION = "/empty-state.svg";
 
-type Section = {
-  key: string;
-  title: string;
-  description: string;
-  items: Automation[];
-};
+// Recipe presets for the "Create" modal + the "Recommended" cards.
+const RECIPES = [
+  { trigger: "cart_abandoned", label: "Abandoned cart recovery", category: "recovery" },
+  { trigger: "order_placed", label: "Order confirmation", category: "transactional" },
+  { trigger: "order_fulfilled", label: "Shipping update", category: "transactional" },
+  { trigger: "back_in_stock", label: "Back in stock", category: "recovery" },
+  { trigger: "tagged_vip", label: "VIP welcome", category: "custom" },
+];
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
-  await authenticate.admin(request);
-  return {
-    sections: [
-      {
-        key: "transactional",
-        title: "Transactional",
-        description: "Fires from Shopify events. Delivered instantly, no consent needed.",
-        items: [
-          {
-            id: "order_confirmation",
-            name: "Order confirmations",
-            status: "active",
-            sends: 2456,
-            lastSent: "2 minutes ago",
-          },
-          {
-            id: "shipping_update",
-            name: "Shipping updates",
-            status: "active",
-            sends: 1234,
-            lastSent: "45 minutes ago",
-          },
-        ],
-      },
-      {
-        key: "recovery",
-        title: "Recovery",
-        description: "Win back sales that would otherwise leak.",
-        items: [
-          {
-            id: "abandoned_cart",
-            name: "Abandoned cart recovery",
-            status: "active",
-            sends: 456,
-            extra: "$12,345 recovered revenue",
-          },
-          {
-            id: "back_in_stock",
-            name: "Back-in-stock alerts",
-            status: "paused",
-            sends: 78,
-            extra: "234 subscribers",
-          },
-        ],
-      },
-      {
-        key: "custom",
-        title: "Custom",
-        description: "Your own sequences, triggered by tags or manual send.",
-        items: [
-          {
-            id: "vip_welcome",
-            name: "VIP welcome message",
-            status: "paused",
-            sends: 12,
-            extra: "Created 3 days ago",
-            editable: true,
-          },
-        ],
-      },
-    ] as Section[],
-  };
+  const { session } = await authenticate.admin(request);
+  const { rows, metrics } = await listAutomations(session.shop);
+  return { rows, metrics };
 };
 
-export default function AutomationsRoute() {
-  const { sections } = useLoaderData<typeof loader>();
-  const toast = useAppToast();
+export const action = async ({ request }: ActionFunctionArgs) => {
+  const { session } = await authenticate.admin(request);
+  const shop = session.shop;
+  const form = await request.formData();
+  const intent = String(form.get("intent"));
 
-  const [showNew, setShowNew] = useState(false);
-  const [newName, setNewName] = useState("");
-  const [newTrigger, setNewTrigger] = useState("cart_abandoned");
-
-  const create = () => {
-    if (!newName.trim()) {
-      toast.error("Give your automation a name first.");
-      return;
+  if (intent === "set_status") {
+    const id = String(form.get("id") ?? "");
+    const status = String(form.get("status") ?? "") as "active" | "paused";
+    if (id && (status === "active" || status === "paused")) {
+      await setAutomationStatus(shop, id, status);
     }
-    toast.success(`Draft "${newName}" created. Opening the builder…`);
-    setShowNew(false);
-    setNewName("");
+    return { ok: true };
+  }
+
+  if (intent === "create") {
+    const name = String(form.get("name") ?? "").trim();
+    const trigger = String(form.get("trigger") ?? "cart_abandoned");
+    const category = String(form.get("category") ?? "custom");
+    if (!name) return { ok: false, error: "Give your automation a name." };
+    await createAutomation(shop, { name, trigger, category });
+    return { ok: true, created: true };
+  }
+
+  return { ok: false, error: "Unknown action." };
+};
+
+function formatMoney(cents: number): string {
+  return `$${(cents / 100).toLocaleString(undefined, { maximumFractionDigits: 0 })}`;
+}
+
+function compact(n: number): string {
+  return n >= 1000 ? `${(n / 1000).toFixed(n >= 10000 ? 0 : 1)}K` : String(n);
+}
+
+export default function AutomationsRoute() {
+  const { rows, metrics } = useLoaderData<typeof loader>();
+  const toast = useAppToast();
+  const [createOpen, setCreateOpen] = useState(false);
+  const statusFetcher = useFetcher();
+
+  const toggle = (row: AutomationRow) => {
+    const next = row.status === "active" ? "paused" : "active";
+    statusFetcher.submit({ intent: "set_status", id: row.id, status: next }, { method: "POST" });
   };
 
   return (
     <Page
       title="Automations"
-      subtitle="Every sequence that Herald sends on your behalf."
-      backAction={{ content: "Dashboard", url: "/app" }}
-      primaryAction={{
-        content: showNew ? "Cancel" : "Create automation",
-        onAction: () => setShowNew((v) => !v),
-      }}
+      subtitle="Message sequences Herald sends on your behalf."
+      primaryAction={{ content: "Create automation", onAction: () => setCreateOpen(true) }}
     >
-      <BlockStack gap="500">
-        {/* Transactional + Recovery sit side by side (two columns) to save
-            vertical space; Custom (and anything after) stays full width below. */}
-        {(() => {
-          const grouped = sections.filter(
-            (s) => s.key === "transactional" || s.key === "recovery",
-          );
-          const rest = sections.filter(
-            (s) => s.key !== "transactional" && s.key !== "recovery",
-          );
-          const renderCard = (section: Section) => (
-            <Card key={section.key}>
-              <BlockStack gap="400">
-                <SectionHeading title={section.title} subtitle={section.description} />
-                <BlockStack gap="300">
-                  {section.items.map((a) => (
-                    <AutomationRow key={a.id} automation={a} />
-                  ))}
-                </BlockStack>
-              </BlockStack>
-            </Card>
-          );
-          return (
-            <>
-              {grouped.length ? (
-                <InlineGrid columns={{ xs: 1, md: 2 }} gap="500">
-                  {grouped.map(renderCard)}
-                </InlineGrid>
-              ) : null}
-              {rest.map(renderCard)}
-            </>
-          );
-        })()}
+      <BlockStack gap="400">
+        <InlineGrid columns={{ xs: 1, sm: 2, md: 4 }} gap="400">
+          <MetricCard
+            label="Revenue from automations"
+            value={metrics.revenueCents ? formatMoney(metrics.revenueCents) : "—"}
+            sub="All time"
+          />
+          <MetricCard
+            label="Messages sent"
+            value={metrics.messagesSent ? compact(metrics.messagesSent) : "—"}
+            sub={metrics.messagesSent ? "Delivered over WhatsApp" : "No data yet"}
+          />
+          <MetricCard
+            label="Orders influenced"
+            value={metrics.ordersInfluenced ? String(metrics.ordersInfluenced) : "—"}
+            sub="Recovered and confirmed"
+          />
+          <MetricCard
+            label="Running now"
+            value={`${metrics.activeCount} of ${metrics.totalCount}`}
+            sub="Active automations"
+          />
+        </InlineGrid>
 
-        {showNew ? (
-          <Card>
-            <BlockStack gap="400">
-              <SectionHeading
-                title="Create a new automation"
-                subtitle="Draft it now — you can activate later."
+        <Card padding="0">
+          {rows.length === 0 ? (
+            <Box padding="800">
+              <EmptyState
+                heading="No automations yet"
+                image={EMPTY_ILLUSTRATION}
+                action={{ content: "Create automation", onAction: () => setCreateOpen(true) }}
+              >
+                <p>
+                  Automations send the right WhatsApp message at the right moment —
+                  cart recovery, order updates, COD confirmation — without you lifting
+                  a finger.
+                </p>
+              </EmptyState>
+            </Box>
+          ) : (
+            <IndexTable
+              resourceName={{ singular: "automation", plural: "automations" }}
+              itemCount={rows.length}
+              selectable={false}
+              headings={[
+                { title: "Automation" },
+                { title: "Status" },
+                { title: "Sent", alignment: "end" },
+                { title: "Read", alignment: "end" },
+                { title: "Clicked", alignment: "end" },
+                { title: "Revenue", alignment: "end" },
+                { title: "On" },
+              ]}
+            >
+              {rows.map((a, i) => (
+                <IndexTable.Row id={a.id} key={a.id} position={i}>
+                  <IndexTable.Cell>
+                    <BlockStack gap="050">
+                      <Text as="span" variant="bodyMd" fontWeight="semibold">{a.name}</Text>
+                      <Text as="span" tone="subdued" variant="bodySm">{a.description}</Text>
+                    </BlockStack>
+                  </IndexTable.Cell>
+                  <IndexTable.Cell><StatusBadge status={a.status} /></IndexTable.Cell>
+                  <IndexTable.Cell>
+                    <Text as="span" variant="bodyMd" alignment="end" numeric>
+                      {a.sends ? a.sends.toLocaleString() : "—"}
+                    </Text>
+                  </IndexTable.Cell>
+                  <IndexTable.Cell>
+                    <Text as="span" variant="bodyMd" alignment="end" numeric>
+                      {a.readRate === null ? "—" : `${a.readRate}%`}
+                    </Text>
+                  </IndexTable.Cell>
+                  <IndexTable.Cell>
+                    <Text as="span" variant="bodyMd" alignment="end" numeric>
+                      {a.clickRate === null ? "—" : `${a.clickRate}%`}
+                    </Text>
+                  </IndexTable.Cell>
+                  <IndexTable.Cell>
+                    <Text as="span" variant="bodyMd" alignment="end" numeric>
+                      {a.revenueCents ? formatMoney(a.revenueCents) : "—"}
+                    </Text>
+                  </IndexTable.Cell>
+                  <IndexTable.Cell>
+                    <Button
+                      size="slim"
+                      pressed={a.status === "active"}
+                      disabled={a.status === "draft"}
+                      onClick={() => toggle(a)}
+                    >
+                      {a.status === "active" ? "On" : "Off"}
+                    </Button>
+                  </IndexTable.Cell>
+                </IndexTable.Row>
+              ))}
+            </IndexTable>
+          )}
+        </Card>
+
+        {/* Recommended recipes to add. */}
+        <Card>
+          <BlockStack gap="300">
+            <Text as="h2" variant="headingSm">Recommended for your store</Text>
+            <InlineGrid columns={{ xs: 1, md: 2 }} gap="400">
+              <RecommendedCard
+                title="Browse abandonment"
+                body="Nudge shoppers who keep looking at the same product but don’t add to cart."
+                recipe={RECIPES[3]}
               />
-              <TextField
-                label="Name"
-                autoComplete="off"
-                value={newName}
-                onChange={setNewName}
-                placeholder="e.g. Post-purchase review request"
+              <RecommendedCard
+                title="Welcome message"
+                body="Say hello and share a first-order code right after someone opts in."
+                recipe={RECIPES[4]}
               />
-              <Select
-                label="Trigger"
-                value={newTrigger}
-                onChange={setNewTrigger}
-                options={[
-                  { label: "Cart abandoned", value: "cart_abandoned" },
-                  { label: "Order placed", value: "order_placed" },
-                  { label: "Order fulfilled", value: "order_fulfilled" },
-                  { label: "Order delivered", value: "order_delivered" },
-                  { label: "Customer tagged", value: "customer_tagged" },
-                ]}
-              />
-              <ChoiceList
-                title="Optional"
-                titleHidden
-                choices={[
-                  { label: "Start it paused so I can review the draft first", value: "paused" },
-                ]}
-                selected={["paused"]}
-                onChange={() => undefined}
-              />
-              <InlineStack align="end" gap="200">
-                <Button onClick={() => setShowNew(false)}>Cancel</Button>
-                <Button variant="primary" onClick={create} url="/app/automations/builder">
-                  Create draft
-                </Button>
-              </InlineStack>
-            </BlockStack>
-          </Card>
-        ) : null}
+            </InlineGrid>
+          </BlockStack>
+        </Card>
       </BlockStack>
+
+      <CreateAutomationModal
+        open={createOpen}
+        onClose={() => setCreateOpen(false)}
+        onCreated={() => {
+          setCreateOpen(false);
+          toast.success("Draft automation created.");
+        }}
+      />
     </Page>
   );
 }
 
-function AutomationRow({ automation }: { automation: Automation }) {
-  const toast = useAppToast();
-  const [menuOpen, setMenuOpen] = useState(false);
-
-  const pauseOrActivate = () => {
-    toast.success(
-      automation.status === "active"
-        ? `${automation.name} paused.`
-        : `${automation.name} activated.`,
-    );
-  };
-
+function MetricCard({ label, value, sub }: { label: string; value: string; sub: string }) {
   return (
-    <Box
-      background="bg-surface"
-      borderColor="border"
-      borderWidth="025"
-      borderRadius="300"
-      padding="400"
-    >
-      <InlineStack align="space-between" blockAlign="center" gap="300" wrap>
-        <BlockStack gap="100">
-          <InlineStack gap="200" blockAlign="center">
-            <Text as="span" variant="bodyMd" fontWeight="semibold">
-              {automation.name}
-            </Text>
-            <AutomationStatus status={automation.status} />
-          </InlineStack>
-          <Text as="span" tone="subdued" variant="bodySm">
-            {typeof automation.sends === "number" ? `${automation.sends.toLocaleString()} sent` : ""}
-            {automation.lastSent ? ` · Last sent ${automation.lastSent}` : ""}
-            {automation.extra ? ` · ${automation.extra}` : ""}
-          </Text>
-        </BlockStack>
-        <InlineStack gap="150">
-          <Button url="/app/automations/builder">Edit</Button>
+    <Card>
+      <BlockStack gap="100">
+        <Text as="span" tone="subdued" variant="bodyMd">{label}</Text>
+        <Text as="span" variant="heading2xl" fontWeight="bold">{value}</Text>
+        <Text as="span" tone="subdued" variant="bodySm">{sub}</Text>
+      </BlockStack>
+    </Card>
+  );
+}
+
+function StatusBadge({ status }: { status: AutomationRow["status"] }) {
+  if (status === "active") return <Badge tone="success">Active</Badge>;
+  if (status === "paused") return <Badge tone="warning">Paused</Badge>;
+  return <Badge>Draft</Badge>;
+}
+
+function RecommendedCard({
+  title,
+  body,
+  recipe,
+}: {
+  title: string;
+  body: string;
+  recipe: { trigger: string; label: string; category: string };
+}) {
+  const toast = useAppToast();
+  const fetcher = useFetcher<{ ok: boolean }>();
+  useEffect(() => {
+    if (fetcher.state === "idle" && fetcher.data?.ok) toast.success(`Draft "${title}" created.`);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fetcher.state, fetcher.data]);
+  return (
+    <Box background="bg-surface-secondary" borderRadius="300" padding="400">
+      <BlockStack gap="200">
+        <Text as="h3" variant="headingSm">{title}</Text>
+        <Text as="p" tone="subdued" variant="bodySm">{body}</Text>
+        <InlineStack>
           <Button
             onClick={() =>
-              toast.success(`Test send queued for ${automation.name}.`)
+              fetcher.submit(
+                { intent: "create", name: title, trigger: recipe.trigger, category: recipe.category },
+                { method: "POST" },
+              )
             }
+            loading={fetcher.state !== "idle"}
           >
-            Test
+            Set up
           </Button>
-          <Button onClick={pauseOrActivate}>
-            {automation.status === "active" ? "Pause" : "Activate"}
-          </Button>
-          <Popover
-            active={menuOpen}
-            onClose={() => setMenuOpen(false)}
-            activator={
-              <Button
-                variant="tertiary"
-                onClick={() => setMenuOpen((o) => !o)}
-                accessibilityLabel="More actions"
-              >
-                ⋯
-              </Button>
-            }
-          >
-            <ActionList
-              items={[
-                {
-                  content: "Performance",
-                  onAction: () => {
-                    setMenuOpen(false);
-                    toast.success(`Opening analytics for ${automation.name}.`);
-                  },
-                },
-                {
-                  content: "Duplicate",
-                  onAction: () => {
-                    setMenuOpen(false);
-                    toast.success(`Duplicated as "${automation.name} (copy)".`);
-                  },
-                },
-                {
-                  content: "Delete",
-                  destructive: true,
-                  disabled: !automation.editable,
-                  onAction: () => {
-                    setMenuOpen(false);
-                    toast.success(`${automation.name} deleted.`);
-                  },
-                },
-              ]}
-            />
-          </Popover>
         </InlineStack>
-      </InlineStack>
+      </BlockStack>
     </Box>
+  );
+}
+
+function CreateAutomationModal({
+  open,
+  onClose,
+  onCreated,
+}: {
+  open: boolean;
+  onClose: () => void;
+  onCreated: () => void;
+}) {
+  const toast = useAppToast();
+  const fetcher = useFetcher<{ ok: boolean; error?: string; created?: boolean }>();
+  const [name, setName] = useState("");
+  const [trigger, setTrigger] = useState(RECIPES[0].trigger);
+
+  useEffect(() => {
+    if (fetcher.state === "idle" && fetcher.data) {
+      if (fetcher.data.created) {
+        setName("");
+        onCreated();
+      } else if (!fetcher.data.ok) {
+        toast.error(fetcher.data.error ?? "Couldn’t create automation.");
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fetcher.state, fetcher.data]);
+
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      title="Create automation"
+      primaryAction={{
+        content: "Create draft",
+        loading: fetcher.state !== "idle",
+        onAction: () => {
+          const category = RECIPES.find((r) => r.trigger === trigger)?.category ?? "custom";
+          fetcher.submit({ intent: "create", name, trigger, category }, { method: "POST" });
+        },
+      }}
+      secondaryActions={[{ content: "Cancel", onAction: onClose }]}
+    >
+      <Modal.Section>
+        <BlockStack gap="300">
+          <Text as="p" tone="subdued" variant="bodyMd">
+            Pick what triggers it and give it a name. It starts as a draft — you can
+            turn it on once the send engine is wired up.
+          </Text>
+          <TextField
+            label="Name"
+            autoComplete="off"
+            value={name}
+            onChange={setName}
+            placeholder="e.g. Post-purchase review request"
+          />
+          <Select
+            label="Trigger"
+            value={trigger}
+            onChange={setTrigger}
+            options={RECIPES.map((r) => ({ label: r.label, value: r.trigger }))}
+          />
+        </BlockStack>
+      </Modal.Section>
+    </Modal>
   );
 }
