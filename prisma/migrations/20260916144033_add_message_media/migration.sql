@@ -1,0 +1,4 @@
+-- AlterTable
+ALTER TABLE `Message` ADD COLUMN `mediaId` VARCHAR(191) NULL,
+    ADD COLUMN `mediaMime` VARCHAR(191) NULL,
+    ADD COLUMN `mediaType` VARCHAR(191) NULL;

@@ -148,6 +148,10 @@ model Message {
   type           String       @default("text")
   body           String?      @db.Text
   templateName   String?
+  // WhatsApp media id + MIME (image/document/audio/video), fetched on demand.
+  mediaId        String?
+  mediaType      String?
+  mediaMime      String?
   // "sent" | "delivered" | "read" | "failed" | "received"
   status         String       @default("sent")
   errorReason    String?      @db.Text

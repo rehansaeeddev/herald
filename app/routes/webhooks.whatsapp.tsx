@@ -88,12 +88,15 @@ export const action = async ({ request }: ActionFunctionArgs) => {
 
         for (const m of value.messages ?? []) {
           const text = extractText(m);
+          const media = extractMedia(m);
           await recordInbound(shop, {
             waId: m.from,
             name: names[m.from] || null,
             text,
             waMessageId: m.id,
             type: m.type,
+            mediaId: media?.id ?? null,
+            mediaMime: media?.mime ?? null,
           });
           // Best-effort: match to a Shopify customer for name + order context.
           await enrichContactFromShopify(shop, m.from);
@@ -127,6 +130,13 @@ function extractText(m: IncomingMessage): string | null {
   return null; // media types fall back to "[image]" etc. in recordInbound
 }
 
+/** Pull the media id + mime from an inbound media message. */
+function extractMedia(m: IncomingMessage): { id: string; mime?: string } | null {
+  const media = m.image ?? m.document ?? m.audio ?? m.video ?? m.sticker;
+  if (media?.id) return { id: media.id, mime: media.mime_type };
+  return null;
+}
+
 // ---- payload shapes (only the bits we use) --------------------------------
 
 type WebhookPayload = {
@@ -140,6 +150,8 @@ type ChangeValue = {
   statuses?: Array<{ id?: string; status?: string }>;
 };
 
+type MediaObject = { id?: string; mime_type?: string; filename?: string };
+
 type IncomingMessage = {
   from: string;
   id: string;
@@ -150,4 +162,9 @@ type IncomingMessage = {
     button_reply?: { title?: string };
     list_reply?: { title?: string };
   };
+  image?: MediaObject;
+  document?: MediaObject;
+  audio?: MediaObject;
+  video?: MediaObject;
+  sticker?: MediaObject;
 };

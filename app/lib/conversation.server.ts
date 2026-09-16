@@ -28,6 +28,8 @@ export type ThreadMessage = {
   type: string;
   body: string | null;
   templateName: string | null;
+  mediaId: string | null;
+  mediaType: string | null;
   status: string;
   time: string;
 };
@@ -109,6 +111,8 @@ export async function getConversationThread(
       type: m.type,
       body: m.body,
       templateName: m.templateName,
+      mediaId: m.mediaId,
+      mediaType: m.mediaType,
       status: m.status,
       time: formatTime(m.timestamp),
     })),
@@ -180,10 +184,13 @@ export async function recordOutbound(
     waMessageId?: string | null;
     status?: string;
     fromBot?: boolean;
+    mediaId?: string | null;
+    mediaType?: string | null;
   },
 ): Promise<void> {
   const preview =
     input.body?.trim() ||
+    (input.mediaId ? `[${input.mediaType ?? "attachment"}]` : "") ||
     (input.templateName ? `Template: ${input.templateName}` : "Message");
   await db.message.create({
     data: {
@@ -193,6 +200,8 @@ export async function recordOutbound(
       type: input.type ?? "text",
       body: input.body ?? null,
       templateName: input.templateName ?? null,
+      mediaId: input.mediaId ?? null,
+      mediaType: input.mediaType ?? null,
       waMessageId: input.waMessageId ?? null,
       status: input.status ?? "sent",
       fromBot: input.fromBot ?? false,
@@ -237,7 +246,15 @@ async function firstConnectedShop(): Promise<string | null> {
  */
 export async function recordInbound(
   shop: string,
-  input: { waId: string; name?: string | null; text?: string | null; waMessageId?: string | null; type?: string },
+  input: {
+    waId: string;
+    name?: string | null;
+    text?: string | null;
+    waMessageId?: string | null;
+    type?: string;
+    mediaId?: string | null;
+    mediaMime?: string | null;
+  },
 ): Promise<void> {
   const contact = await db.contact.upsert({
     where: { shop_waId: { shop, waId: input.waId } },
@@ -262,6 +279,9 @@ export async function recordInbound(
       direction: "inbound",
       type: input.type ?? "text",
       body,
+      mediaId: input.mediaId ?? null,
+      mediaType: input.mediaId ? (input.type ?? null) : null,
+      mediaMime: input.mediaMime ?? null,
       waMessageId: input.waMessageId ?? null,
       status: "received",
     },

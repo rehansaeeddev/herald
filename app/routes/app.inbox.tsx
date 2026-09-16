@@ -19,7 +19,7 @@ import {
   Tooltip,
 } from "@shopify/polaris";
 import { SearchIcon, SendIcon, ExternalIcon } from "@shopify/polaris-icons";
-import type { CSSProperties } from "react";
+import type { ChangeEvent, CSSProperties } from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { authenticate } from "../shopify.server";
@@ -38,7 +38,14 @@ import {
   startConversation,
   type ConversationThread,
 } from "../lib/conversation.server";
-import { markMessageRead, sendTemplateMessage, sendTextMessage } from "../lib/whatsapp.server";
+import {
+  markMessageRead,
+  mediaKind,
+  sendMediaMessage,
+  sendTemplateMessage,
+  sendTextMessage,
+  uploadMedia,
+} from "../lib/whatsapp.server";
 import { normalizeWaId } from "../lib/phone";
 
 // Fixed-height WhatsApp shell: list scrolls left, messages scroll middle,
@@ -132,6 +139,41 @@ export const action = async ({ request }: ActionFunctionArgs) => {
     return { ok: result.ok, error: result.ok ? undefined : result.error };
   }
 
+  // Send a media attachment (image/document) — uploads to Meta then sends.
+  if (intent === "send_media") {
+    const conversationId = String(form.get("conversationId") ?? "");
+    const file = form.get("file");
+    if (!conversationId || !file || typeof file === "string") {
+      return { ok: false, error: "No file to send." };
+    }
+    const to = await getConversationRecipient(shop, conversationId);
+    if (!to) return { ok: false, error: "Couldn't find the recipient." };
+
+    const mime = file.type || "application/octet-stream";
+    const up = await uploadMedia(shop, {
+      data: await file.arrayBuffer(),
+      mime,
+      filename: file.name || "file",
+    });
+    if (!up.ok) return { ok: false, error: up.error };
+
+    const kind = mediaKind(mime);
+    const result = await sendMediaMessage(shop, {
+      to,
+      mediaId: up.mediaId,
+      kind,
+      filename: file.name,
+    });
+    await recordOutbound(shop, conversationId, {
+      type: kind,
+      mediaId: up.mediaId,
+      mediaType: kind,
+      waMessageId: result.ok ? result.messageId : null,
+      status: result.ok ? "sent" : "failed",
+    });
+    return { ok: result.ok, error: result.ok ? undefined : result.error };
+  }
+
   // Record or withdraw a contact's marketing consent (opt-in).
   if (intent === "set_optin") {
     const waId = String(form.get("waId") ?? "");
@@ -174,6 +216,27 @@ export default function InboxRoute() {
   const replying = replyFetcher.state !== "idle";
   const markReadFetcher = useFetcher();
   const resolveFetcher = useFetcher<{ ok: boolean }>();
+  const mediaFetcher = useFetcher<{ ok: boolean; error?: string }>();
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (mediaFetcher.state === "idle" && mediaFetcher.data && !mediaFetcher.data.ok) {
+      toast.error(mediaFetcher.data.error ?? "Couldn't send the attachment.");
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mediaFetcher.state, mediaFetcher.data]);
+
+  const onPickFile = (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file && active) {
+      const fd = new FormData();
+      fd.append("intent", "send_media");
+      fd.append("conversationId", active.id);
+      fd.append("file", file);
+      mediaFetcher.submit(fd, { method: "POST", encType: "multipart/form-data" });
+    }
+    e.target.value = ""; // allow re-selecting the same file
+  };
 
   const resolveConversationNow = () => {
     if (!active) return;
@@ -420,9 +483,15 @@ export default function InboxRoute() {
                               maxWidth="72%"
                             >
                               <BlockStack gap="100">
-                                <Text as="p" variant="bodyMd">
-                                  {m.body ?? (m.templateName ? `Template: ${m.templateName}` : "")}
-                                </Text>
+                                {m.mediaId && m.mediaType === "image" ? (
+                                  <MediaImage id={m.mediaId} />
+                                ) : m.mediaId ? (
+                                  <Badge>{`${m.mediaType ?? "file"} attachment`}</Badge>
+                                ) : (
+                                  <Text as="p" variant="bodyMd">
+                                    {m.body ?? (m.templateName ? `Template: ${m.templateName}` : "")}
+                                  </Text>
+                                )}
                                 <InlineStack gap="150" blockAlign="center" align={outgoing ? "end" : "start"}>
                                   {m.fromBot ? <Badge size="small">Bot</Badge> : null}
                                   {m.type === "template" ? (
@@ -456,9 +525,21 @@ export default function InboxRoute() {
                         <Tooltip content="Insert a template — coming soon">
                           <Button size="slim" disabled>Templates</Button>
                         </Tooltip>
-                        <Tooltip content="Attach media — coming soon (needs media support)">
-                          <Button size="slim" disabled>Attach</Button>
-                        </Tooltip>
+                        <Button
+                          size="slim"
+                          onClick={() => fileInputRef.current?.click()}
+                          loading={mediaFetcher.state !== "idle"}
+                          disabled={!active.windowOpen}
+                        >
+                          Attach
+                        </Button>
+                        <input
+                          ref={fileInputRef}
+                          type="file"
+                          accept="image/*,application/pdf"
+                          style={{ display: "none" }}
+                          onChange={onPickFile}
+                        />
                         <Tooltip content="Emoji — coming soon">
                           <Button size="slim" disabled>😊</Button>
                         </Tooltip>
@@ -514,6 +595,44 @@ export default function InboxRoute() {
 
       <NewConversationModal open={newOpen} onClose={() => setNewOpen(false)} />
     </Page>
+  );
+}
+
+/**
+ * Renders an inbound image by fetching the proxy through App Bridge (which
+ * attaches the session token) → blob → object URL. An <img src> to the proxy
+ * wouldn't carry the token, so we fetch it in JS instead.
+ */
+function MediaImage({ id }: { id: string }) {
+  const [src, setSrc] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let objectUrl: string | null = null;
+    let cancelled = false;
+    fetch(`/api/media/${id}`)
+      .then((r) => (r.ok ? r.blob() : Promise.reject(new Error("media"))))
+      .then((blob) => {
+        if (cancelled) return;
+        objectUrl = URL.createObjectURL(blob);
+        setSrc(objectUrl);
+      })
+      .catch(() => {
+        if (!cancelled) setFailed(true);
+      });
+    return () => {
+      cancelled = true;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [id]);
+
+  if (failed) return <Text as="span" tone="subdued" variant="bodySm">Image unavailable</Text>;
+  if (!src) return <Spinner size="small" />;
+  return (
+    <img
+      src={src}
+      alt="Attachment"
+      style={{ maxWidth: 220, borderRadius: 8, display: "block" }}
+    />
   );
 }
 
