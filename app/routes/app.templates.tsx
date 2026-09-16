@@ -28,9 +28,14 @@ import {
   STATUS_META,
   TEMPLATES,
   type Template,
+  type TemplateCategory,
   type TemplateStatus,
 } from "../lib/templates.data";
-import { deleteMetaTemplate, fetchMetaTemplates } from "../lib/templates.server";
+import {
+  createMetaTemplate,
+  deleteMetaTemplate,
+  fetchMetaTemplates,
+} from "../lib/templates.server";
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   const { session } = await authenticate.admin(request);
@@ -43,12 +48,16 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   return { templates: TEMPLATES, source: "sample" as const, syncError: result.error };
 };
 
-type BulkResult = { ok: boolean; deleted: number; failed: number };
+type TemplatesActionResult =
+  | { intent: "bulk_delete"; ok: boolean; deleted: number; failed: number }
+  | { intent: "create"; ok: boolean; error?: string | null };
 
 export const action = async ({ request }: ActionFunctionArgs) => {
   const { session } = await authenticate.admin(request);
   const form = await request.formData();
-  if (String(form.get("intent")) === "bulk_delete") {
+  const intent = String(form.get("intent") ?? "");
+
+  if (intent === "bulk_delete") {
     let names: string[] = [];
     try {
       const parsed = JSON.parse(String(form.get("names") ?? "[]"));
@@ -60,9 +69,30 @@ export const action = async ({ request }: ActionFunctionArgs) => {
       names.map((n) => deleteMetaTemplate(session.shop, n)),
     );
     const failed = results.filter((r) => !r.ok).length;
-    return { ok: failed === 0, deleted: names.length - failed, failed } satisfies BulkResult;
+    return {
+      intent: "bulk_delete",
+      ok: failed === 0,
+      deleted: names.length - failed,
+      failed,
+    } satisfies TemplatesActionResult;
   }
-  return { ok: false, deleted: 0, failed: 0 } satisfies BulkResult;
+
+  if (intent === "create") {
+    let payload: Parameters<typeof createMetaTemplate>[1];
+    try {
+      payload = JSON.parse(String(form.get("payload") ?? "{}"));
+    } catch {
+      return { intent: "create", ok: false, error: "Invalid template data." } satisfies TemplatesActionResult;
+    }
+    const res = await createMetaTemplate(session.shop, payload);
+    return {
+      intent: "create",
+      ok: res.ok,
+      error: res.ok ? null : res.error,
+    } satisfies TemplatesActionResult;
+  }
+
+  return { intent: "bulk_delete", ok: false, deleted: 0, failed: 0 } satisfies TemplatesActionResult;
 };
 
 /** Tabs across the top: All + one per status. `status: null` = no filter. */
@@ -89,7 +119,7 @@ export default function TemplatesRoute() {
   const { templates, source, syncError } = useLoaderData<typeof loader>();
   const navigate = useNavigate();
   const toast = useAppToast();
-  const fetcher = useFetcher<BulkResult>();
+  const fetcher = useFetcher<TemplatesActionResult>();
   const busy = fetcher.state !== "idle";
   const [showBulkDelete, setShowBulkDelete] = useState(false);
 
@@ -156,18 +186,29 @@ export default function TemplatesRoute() {
       { method: "post" },
     );
 
-  // Toast the bulk-delete result and clear the selection when it lands.
+  // Toast action results (bulk delete / create submit) when they land.
   useEffect(() => {
-    if (!fetcher.data || fetcher.state !== "idle") return;
-    const { deleted, failed } = fetcher.data;
-    if (deleted > 0) {
-      toast.success(`Deleted ${deleted} template${deleted === 1 ? "" : "s"}.`);
+    const data = fetcher.data;
+    if (!data || fetcher.state !== "idle") return;
+    if (data.intent === "bulk_delete") {
+      if (data.deleted > 0) {
+        toast.success(`Deleted ${data.deleted} template${data.deleted === 1 ? "" : "s"}.`);
+      }
+      if (data.failed > 0) {
+        toast.error(`${data.failed} couldn't be deleted.`);
+      }
+      setShowBulkDelete(false);
+      clearSelection();
+    } else if (data.intent === "create") {
+      if (data.ok) {
+        toast.success(`"${newName}" submitted to Meta for review.`);
+        setShowNew(false);
+        setNewName("");
+        setNewBody("");
+      } else {
+        toast.error(data.error ?? "Couldn't submit the template.");
+      }
     }
-    if (failed > 0) {
-      toast.error(`${failed} couldn't be deleted.`);
-    }
-    setShowBulkDelete(false);
-    clearSelection();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fetcher.data, fetcher.state]);
 
@@ -195,10 +236,18 @@ export default function TemplatesRoute() {
       toast.error("Name and body are required.");
       return;
     }
-    toast.success(`"${newName}" submitted to Meta. Approval is usually within minutes.`);
-    setShowNew(false);
-    setNewName("");
-    setNewBody("");
+    fetcher.submit(
+      {
+        intent: "create",
+        payload: JSON.stringify({
+          name: newName.trim(),
+          category: newCategory as TemplateCategory,
+          language: newLanguage,
+          body: newBody,
+        }),
+      },
+      { method: "post" },
+    );
   };
 
   const rowMarkup = shown.map((t: Template, index) => (
@@ -369,7 +418,7 @@ export default function TemplatesRoute() {
         open={showNew}
         onClose={() => setShowNew(false)}
         title="Create template"
-        primaryAction={{ content: "Submit for review", onAction: submitNew }}
+        primaryAction={{ content: "Submit for review", loading: busy, onAction: submitNew }}
         secondaryActions={[{ content: "Cancel", onAction: () => setShowNew(false) }]}
       >
         <Modal.Section>
