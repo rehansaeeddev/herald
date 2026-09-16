@@ -313,6 +313,9 @@ export async function setContactOptIn(
     where: { shop, waId },
     data: {
       optIn,
+      // Withdrawing consent is an explicit "unsubscribed" (distinct from a
+      // contact who was never asked, which stays "none").
+      consentStatus: optIn ? "subscribed" : "unsubscribed",
       optInSource: optIn ? source : null,
       optInAt: optIn ? new Date() : null,
     },

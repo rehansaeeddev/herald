@@ -3,6 +3,7 @@ import { useFetcher, useLoaderData, useNavigate } from "react-router";
 import {
   Avatar,
   Badge,
+  Banner,
   BlockStack,
   Box,
   Button,
@@ -375,6 +376,22 @@ export default function InboxRoute() {
                     </Box>
                   ) : null}
                 </Box>
+
+                {/* 24-hour service window notice. Meta rejects free-form sends
+                    outside the window (error 131047) — warn the agent up front so
+                    they re-engage with an approved template instead of hitting a
+                    failed send. */}
+                {!active.windowOpen ? (
+                  <Box padding="400" paddingBlockEnd="0">
+                    <Banner tone="warning" title="Outside the 24-hour service window">
+                      <p>
+                        {active.name} hasn’t messaged in over 24 hours, so free-form
+                        replies won’t deliver. Send an approved template to re-engage —
+                        the customer’s reply reopens the window.
+                      </p>
+                    </Banner>
+                  </Box>
+                ) : null}
 
                 <div ref={messagesRef} style={SCROLL_STYLE}>
                   <Box padding="500">

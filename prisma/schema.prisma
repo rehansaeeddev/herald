@@ -82,6 +82,11 @@ model Contact {
   phone             String?
   email             String?
   optIn             Boolean   @default(false)
+  // Explicit tri-state consent shown on the Contacts page:
+  //   "subscribed" | "unsubscribed" | "none" (never asked).
+  // optIn is kept in sync (optIn === consentStatus === "subscribed") so older
+  // callers that read the boolean keep working.
+  consentStatus     String    @default("none")
   optInSource       String? // "checkout" | "manual" | "import" | "chat"
   optInAt           DateTime?
   shopifyCustomerId String?
@@ -97,6 +102,7 @@ model Contact {
   @@unique([shop, waId])
   @@index([shop])
   @@index([shop, optIn])
+  @@index([shop, consentStatus])
 }
 
 // ---------------------------------------------------------------------------
