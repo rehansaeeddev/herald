@@ -1,5 +1,5 @@
-import type { LoaderFunctionArgs } from "react-router";
-import { useLoaderData, useNavigate } from "react-router";
+import type { ActionFunctionArgs, LoaderFunctionArgs } from "react-router";
+import { redirect, useFetcher, useLoaderData } from "react-router";
 import {
   Badge,
   Banner,
@@ -10,6 +10,7 @@ import {
   InlineStack,
   Layout,
   List,
+  Modal,
   Page,
   Select,
   Text,
@@ -17,7 +18,7 @@ import {
 } from "@shopify/polaris";
 import { DeleteIcon } from "@shopify/polaris-icons";
 import { TitleBar } from "@shopify/app-bridge-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { authenticate } from "../shopify.server";
 import { useAppToast } from "../hooks/useAppToast";
@@ -33,13 +34,72 @@ import {
   sampleValueFor,
   type ButtonType,
   type TemplateButton,
+  type TemplateCategory,
 } from "../lib/templates.data";
+import {
+  createMetaTemplate,
+  deleteMetaTemplate,
+  fetchMetaTemplates,
+} from "../lib/templates.server";
+import { sendTemplateMessage } from "../lib/whatsapp.server";
 
 export const loader = async ({ request, params }: LoaderFunctionArgs) => {
-  await authenticate.admin(request);
-  const template = getTemplate(params.id ?? "");
-  if (!template) throw new Response("Template not found", { status: 404 });
-  return { template };
+  const { session } = await authenticate.admin(request);
+  const id = params.id ?? "";
+  // Prefer the live Meta template; fall back to the sample catalog.
+  const result = await fetchMetaTemplates(session.shop);
+  if (result.ok) {
+    const found = result.templates.find((t) => t.id === id);
+    if (found) return { template: found, source: "meta" as const };
+  }
+  const sample = getTemplate(id);
+  if (!sample) throw new Response("Template not found", { status: 404 });
+  return { template: sample, source: "sample" as const };
+};
+
+type ActionResult = { ok: boolean; intent: string; error?: string | null };
+
+export const action = async ({ request, params }: ActionFunctionArgs) => {
+  const { session } = await authenticate.admin(request);
+  const shop = session.shop;
+  const form = await request.formData();
+  const intent = String(form.get("intent") ?? "");
+
+  if (intent === "delete") {
+    const name = String(form.get("name") ?? params.id ?? "");
+    const res = await deleteMetaTemplate(shop, name);
+    if (res.ok) return redirect("/app/templates");
+    return { ok: false, intent, error: res.error } satisfies ActionResult;
+  }
+
+  if (intent === "submit_review") {
+    let payload: Parameters<typeof createMetaTemplate>[1];
+    try {
+      payload = JSON.parse(String(form.get("payload") ?? "{}"));
+    } catch {
+      return { ok: false, intent, error: "Invalid template data." } satisfies ActionResult;
+    }
+    const res = await createMetaTemplate(shop, payload);
+    return { ok: res.ok, intent, error: res.ok ? null : res.error } satisfies ActionResult;
+  }
+
+  if (intent === "test_send") {
+    const to = String(form.get("to") ?? "").trim();
+    if (!to) return { ok: false, intent, error: "Enter a recipient number." } satisfies ActionResult;
+    const template = String(form.get("template") ?? "");
+    const language = String(form.get("language") ?? "en_US");
+    let variables: string[] = [];
+    try {
+      const parsed = JSON.parse(String(form.get("variables") ?? "[]"));
+      if (Array.isArray(parsed)) variables = parsed.map((v) => String(v));
+    } catch {
+      // send without variables
+    }
+    const res = await sendTemplateMessage(shop, { to, template, language, variables });
+    return { ok: res.ok, intent, error: res.ok ? null : res.error } satisfies ActionResult;
+  }
+
+  return { ok: false, intent, error: "Unknown action." } satisfies ActionResult;
 };
 
 /** Status → banner tone + copy shown at the top of the editor. */
@@ -76,12 +136,17 @@ const BUTTON_VALUE_FIELD: Record<ButtonType, { label: string; placeholder: strin
 };
 
 export default function TemplateDetailRoute() {
-  const { template } = useLoaderData<typeof loader>();
-  const navigate = useNavigate();
+  const { template, source } = useLoaderData<typeof loader>();
   const toast = useAppToast();
+  const fetcher = useFetcher<ActionResult>();
+  const busy = fetcher.state !== "idle";
 
   const status = STATUS_META[template.status];
   const banner = STATUS_BANNER[template.status];
+
+  const [showDelete, setShowDelete] = useState(false);
+  const [showTest, setShowTest] = useState(false);
+  const [testTo, setTestTo] = useState("");
 
   // Editable form state, seeded from the fixture.
   const [name, setName] = useState(template.name);
@@ -122,20 +187,70 @@ export default function TemplateDetailRoute() {
     .filter((b) => b.text.trim().length > 0)
     .map((b) => ({ label: b.text, kind: b.type }));
 
+  // Positional body values in variable order — what Meta's send/create expect.
+  const orderedValues = () => variables.map((k) => effectiveValues[k] ?? "");
+
+  const submitReview = () =>
+    fetcher.submit(
+      {
+        intent: "submit_review",
+        payload: JSON.stringify({
+          name: name.trim(),
+          category: category as TemplateCategory,
+          language,
+          body,
+          footer: footer || undefined,
+          buttons,
+          values: effectiveValues,
+        }),
+      },
+      { method: "post" },
+    );
+
+  const confirmDelete = () =>
+    fetcher.submit({ intent: "delete", name: template.name }, { method: "post" });
+
+  const sendTest = () =>
+    fetcher.submit(
+      {
+        intent: "test_send",
+        to: testTo,
+        template: template.name,
+        language,
+        variables: JSON.stringify(orderedValues()),
+      },
+      { method: "post" },
+    );
+
+  // Surface action results as toasts (delete success redirects, so no toast).
+  useEffect(() => {
+    const data = fetcher.data;
+    if (!data || fetcher.state !== "idle") return;
+    if (data.intent === "submit_review") {
+      data.ok
+        ? toast.success(`"${name}" submitted to Meta for review.`)
+        : toast.error(data.error ?? "Couldn't submit the template.");
+    } else if (data.intent === "test_send") {
+      if (data.ok) {
+        toast.success(`Test sent to ${testTo}.`);
+        setShowTest(false);
+      } else {
+        toast.error(data.error ?? "Test send failed.");
+      }
+    } else if (data.intent === "delete" && !data.ok) {
+      toast.error(data.error ?? "Couldn't delete the template.");
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fetcher.data, fetcher.state]);
+
   return (
     <Page fullWidth>
       <TitleBar title={template.name}>
-        <button variant="primary" onClick={() => toast.success(`"${name}" submitted to Meta for review.`)}>
+        <button variant="primary" onClick={submitReview}>
           Submit for review
         </button>
-        <button onClick={() => toast.success("Draft saved.")}>Save draft</button>
-        <button
-          tone="critical"
-          onClick={() => {
-            toast.success(`"${name}" deleted.`);
-            navigate("/app/templates");
-          }}
-        >
+        <button onClick={() => toast.success("Draft saved locally.")}>Save draft</button>
+        <button tone="critical" onClick={() => setShowDelete(true)}>
           Delete
         </button>
       </TitleBar>
@@ -370,6 +485,18 @@ export default function TemplateDetailRoute() {
                 footer={footer || undefined}
                 time="9:41"
               />
+              <Button
+                fullWidth
+                onClick={() => setShowTest(true)}
+                disabled={template.status !== "approved"}
+              >
+                Send test
+              </Button>
+              {template.status !== "approved" ? (
+                <Text as="p" variant="bodySm" tone="subdued" alignment="center">
+                  Only approved templates can be sent.
+                </Text>
+              ) : null}
             </BlockStack>
 
             <Card>
@@ -386,6 +513,65 @@ export default function TemplateDetailRoute() {
           </BlockStack>
         </Layout.Section>
       </Layout>
+
+      <Modal
+        open={showDelete}
+        onClose={() => setShowDelete(false)}
+        title={`Delete "${template.name}"?`}
+        primaryAction={{
+          content: "Delete",
+          destructive: true,
+          loading: busy,
+          onAction: confirmDelete,
+        }}
+        secondaryActions={[{ content: "Cancel", onAction: () => setShowDelete(false) }]}
+      >
+        <Modal.Section>
+          <Text as="p" variant="bodyMd">
+            This removes the template from your WhatsApp account for every language.
+            Automations using it will stop sending until you pick another template.
+            This can't be undone.
+          </Text>
+        </Modal.Section>
+      </Modal>
+
+      <Modal
+        open={showTest}
+        onClose={() => setShowTest(false)}
+        title="Send a test"
+        primaryAction={{
+          content: "Send test",
+          loading: busy,
+          disabled: !testTo.trim(),
+          onAction: sendTest,
+        }}
+        secondaryActions={[{ content: "Cancel", onAction: () => setShowTest(false) }]}
+      >
+        <Modal.Section>
+          <BlockStack gap="300">
+            <Text as="p" variant="bodySm" tone="subdued">
+              Sends this approved template using your example values. The recipient
+              must be a verified test recipient on your WhatsApp number.
+            </Text>
+            <TextField
+              label="Recipient WhatsApp number"
+              autoComplete="off"
+              value={testTo}
+              onChange={setTestTo}
+              placeholder="+92 300 0000000"
+              inputMode="tel"
+            />
+            {source === "sample" ? (
+              <Banner tone="warning">
+                <p>
+                  This is a sample template. Connect WhatsApp and open one of your real
+                  templates to actually send.
+                </p>
+              </Banner>
+            ) : null}
+          </BlockStack>
+        </Modal.Section>
+      </Modal>
     </Page>
   );
 }

@@ -24,10 +24,21 @@ export const action = async ({ request }: ActionFunctionArgs) => {
     if (!body) return { ok: false, error: "Type a message first." };
     result = await sendTextMessage(shop, { to, body });
   } else {
-    // Default: a template test send.
+    // Default: a template test send. `variables` is an optional JSON array of
+    // positional body params ({{1}}, {{2}}, …).
     const template = String(form.get("template") ?? "hello_world");
     const language = String(form.get("language") ?? "en_US");
-    result = await sendTemplateMessage(shop, { to, template, language });
+    let variables: string[] = [];
+    const rawVars = form.get("variables");
+    if (typeof rawVars === "string" && rawVars.trim()) {
+      try {
+        const parsed = JSON.parse(rawVars);
+        if (Array.isArray(parsed)) variables = parsed.map((v) => String(v));
+      } catch {
+        // Ignore malformed input — send without variables.
+      }
+    }
+    result = await sendTemplateMessage(shop, { to, template, language, variables });
   }
 
   await logEvent(

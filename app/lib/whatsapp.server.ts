@@ -49,21 +49,38 @@ async function postMessage(secret: Secret, payload: object): Promise<SendResult>
   }
 }
 
-/** Sends a pre-approved template (works with no open service window). */
+/**
+ * Sends a pre-approved template (works with no open service window).
+ * `variables` are the positional body parameters ({{1}}, {{2}}, …) in order;
+ * omit for a template with no variables (e.g. hello_world).
+ */
 export async function sendTemplateMessage(
   shop: string,
   {
     to,
     template = "hello_world",
     language = "en_US",
-  }: { to: string; template?: string; language?: string },
+    variables = [],
+  }: { to: string; template?: string; language?: string; variables?: string[] },
 ): Promise<SendResult> {
   const secret = await getConnectionSecret(shop);
   if (!secret) return { ok: false, error: "WhatsApp isn't connected for this store." };
+  const components = variables.length
+    ? [
+        {
+          type: "body",
+          parameters: variables.map((text) => ({ type: "text", text })),
+        },
+      ]
+    : undefined;
   return postMessage(secret, {
     to: normalizeRecipient(to),
     type: "template",
-    template: { name: template, language: { code: language } },
+    template: {
+      name: template,
+      language: { code: language },
+      ...(components ? { components } : {}),
+    },
   });
 }
 

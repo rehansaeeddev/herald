@@ -1,0 +1,313 @@
+import db from "../db.server";
+import { decryptSecret } from "./crypto.server";
+import {
+  extractVariables,
+  sampleValueFor,
+  type Template,
+  type TemplateStatus,
+  type TemplateCategory,
+  type TemplateButton,
+  type ButtonType,
+} from "./templates.data";
+
+/**
+ * Live template access against the WhatsApp Cloud API.
+ *
+ * Meta's message-template model differs from our fixtures in two ways the
+ * mapper below normalises:
+ *  - variables are POSITIONAL ({{1}}, {{2}}) not named, and their example
+ *    values come from components[BODY].example.body_text.
+ *  - status/category are UPPER_SNAKE (APPROVED / MARKETING / …).
+ *
+ * Everything degrades gracefully: with no connection (or an expired token) the
+ * fetch returns ok:false and the routes fall back to the sample fixtures.
+ */
+
+const GRAPH_VERSION = "v23.0";
+
+/** WABA id + token for template management (dev override, else stored conn). */
+export async function getTemplateCredentials(
+  shop: string,
+): Promise<{ wabaId: string; token: string } | null> {
+  const devToken = process.env.WHATSAPP_DEV_TOKEN;
+  const devWaba = process.env.WHATSAPP_DEV_WABA_ID;
+  if (devToken && devWaba) return { wabaId: devWaba, token: devToken };
+
+  const c = await db.whatsAppConnection.findUnique({ where: { shop } });
+  if (!c?.wabaId || !c.accessTokenEncrypted) return null;
+  return { wabaId: c.wabaId, token: decryptSecret(c.accessTokenEncrypted) };
+}
+
+// ---- Meta API response shapes (only the fields we use) --------------------
+
+type MetaButton = {
+  type: string; // URL | QUICK_REPLY | PHONE_NUMBER | COPY_CODE
+  text: string;
+  url?: string;
+  phone_number?: string;
+  example?: string[];
+};
+
+type MetaComponent = {
+  type: string; // HEADER | BODY | FOOTER | BUTTONS
+  format?: string; // TEXT | IMAGE | ...
+  text?: string;
+  buttons?: MetaButton[];
+  example?: { body_text?: string[][]; header_text?: string[] };
+};
+
+type MetaTemplate = {
+  id: string;
+  name: string;
+  language: string;
+  status: string; // APPROVED | PENDING | REJECTED | ...
+  category: string; // MARKETING | UTILITY | AUTHENTICATION
+  components?: MetaComponent[];
+};
+
+// ---- Mapping to our Template shape ----------------------------------------
+
+function mapStatus(s: string): TemplateStatus {
+  switch (s.toUpperCase()) {
+    case "APPROVED":
+      return "approved";
+    case "PENDING":
+    case "IN_APPEAL":
+    case "PENDING_DELETION":
+      return "in_review";
+    case "REJECTED":
+      return "rejected";
+    default:
+      return "draft"; // DISABLED / PAUSED / DRAFT / unknown
+  }
+}
+
+function mapCategory(c: string): TemplateCategory {
+  switch (c.toUpperCase()) {
+    case "UTILITY":
+      return "Utility";
+    case "AUTHENTICATION":
+      return "Authentication";
+    default:
+      return "Marketing";
+  }
+}
+
+function mapButtonType(t: string): ButtonType {
+  switch (t.toUpperCase()) {
+    case "URL":
+      return "visit_website";
+    case "PHONE_NUMBER":
+      return "call";
+    case "COPY_CODE":
+      return "copy_code";
+    default:
+      return "quick_reply";
+  }
+}
+
+/** Turn a Meta template into our Template (positional vars → "1","2",… keys). */
+function toTemplate(meta: MetaTemplate, index: number, total: number): Template {
+  const comps = meta.components ?? [];
+  const bodyComp = comps.find((c) => c.type.toUpperCase() === "BODY");
+  const headerComp = comps.find((c) => c.type.toUpperCase() === "HEADER");
+  const footerComp = comps.find((c) => c.type.toUpperCase() === "FOOTER");
+  const buttonsComp = comps.find((c) => c.type.toUpperCase() === "BUTTONS");
+
+  const body = bodyComp?.text ?? "";
+
+  // Positional example values: example.body_text is [[ex1, ex2, …]].
+  const sampleValues: Record<string, string> = {};
+  const examples = bodyComp?.example?.body_text?.[0] ?? [];
+  examples.forEach((val, i) => {
+    sampleValues[String(i + 1)] = val;
+  });
+
+  const buttonSpecs: TemplateButton[] = (buttonsComp?.buttons ?? []).map((b) => ({
+    type: mapButtonType(b.type),
+    text: b.text,
+    value: b.url ?? b.phone_number,
+  }));
+
+  return {
+    id: meta.name,
+    name: meta.name,
+    body,
+    status: mapStatus(meta.status),
+    category: mapCategory(meta.category),
+    language: meta.language,
+    usedIn: null, // Meta doesn't know our internal usage
+    updatedLabel: "synced",
+    updatedRank: total - index, // preserve Meta's return order (top = newest)
+    header:
+      headerComp?.format?.toUpperCase() === "TEXT" ? headerComp.text : undefined,
+    footer: footerComp?.text || undefined,
+    buttons: buttonSpecs.length ? buttonSpecs.map((b) => b.text) : undefined,
+    buttonSpecs: buttonSpecs.length ? buttonSpecs : undefined,
+    sampleValues: Object.keys(sampleValues).length ? sampleValues : undefined,
+  };
+}
+
+export type TemplatesFetch =
+  | { ok: true; templates: Template[] }
+  | { ok: false; error: string };
+
+/** GET /{waba-id}/message_templates → our Template[]. */
+export async function fetchMetaTemplates(shop: string): Promise<TemplatesFetch> {
+  const creds = await getTemplateCredentials(shop);
+  if (!creds) return { ok: false, error: "not_connected" };
+
+  try {
+    const url =
+      `https://graph.facebook.com/${GRAPH_VERSION}/${creds.wabaId}/message_templates` +
+      `?fields=name,status,category,language,components&limit=100`;
+    const res = await fetch(url, {
+      headers: { Authorization: `Bearer ${creds.token}` },
+    });
+    const data = (await res.json()) as {
+      data?: MetaTemplate[];
+      error?: { message?: string };
+    };
+    if (!res.ok) {
+      return { ok: false, error: data?.error?.message ?? "Meta request failed." };
+    }
+    const list = data.data ?? [];
+    const total = list.length;
+    return { ok: true, templates: list.map((m, i) => toTemplate(m, i, total)) };
+  } catch (err) {
+    console.error("[templates] fetch error", err);
+    return { ok: false, error: "Couldn't reach Meta." };
+  }
+}
+
+// ---- Create / delete (template management) --------------------------------
+
+/** Our language label (or a raw code) → Meta language code. */
+const LANGUAGE_CODE: Record<string, string> = {
+  English: "en_US",
+  Urdu: "ur",
+  Arabic: "ar",
+  Spanish: "es",
+};
+function toLanguageCode(language: string): string {
+  return LANGUAGE_CODE[language] ?? language;
+}
+
+/** Meta wants POSITIONAL {{1}} vars on create; convert our named body + collect
+ * example values in the same order. */
+function toPositionalBody(
+  body: string,
+  values: Record<string, string>,
+): { text: string; examples: string[] } {
+  const vars = extractVariables(body);
+  let text = body;
+  vars.forEach((key, i) => {
+    text = text.replace(
+      new RegExp(`\\{\\{\\s*${key}\\s*\\}\\}`, "gi"),
+      `{{${i + 1}}}`,
+    );
+  });
+  const examples = vars.map((k) => values[k] || sampleValueFor(k) || k);
+  return { text, examples };
+}
+
+function toMetaButton(b: TemplateButton) {
+  const text = b.text.trim();
+  switch (b.type) {
+    case "visit_website":
+      return { type: "URL", text, url: b.value || "https://example.com" };
+    case "call":
+      return { type: "PHONE_NUMBER", text, phone_number: b.value || "" };
+    case "copy_code":
+      return { type: "COPY_CODE", text, example: [b.value || "SAVE10"] };
+    default:
+      return { type: "QUICK_REPLY", text };
+  }
+}
+
+export type TemplateInput = {
+  name: string;
+  category: TemplateCategory;
+  language: string;
+  body: string;
+  footer?: string;
+  buttons?: TemplateButton[];
+  values?: Record<string, string>;
+};
+
+export type WriteResult = { ok: true; id?: string } | { ok: false; error: string };
+
+/** POST /{waba-id}/message_templates — submits a new template for review. */
+export async function createMetaTemplate(
+  shop: string,
+  input: TemplateInput,
+): Promise<WriteResult> {
+  const creds = await getTemplateCredentials(shop);
+  if (!creds) return { ok: false, error: "WhatsApp isn't connected for this store." };
+
+  const { text, examples } = toPositionalBody(input.body, input.values ?? {});
+  const components: Record<string, unknown>[] = [
+    {
+      type: "BODY",
+      text,
+      ...(examples.length ? { example: { body_text: [examples] } } : {}),
+    },
+  ];
+  if (input.footer?.trim()) {
+    components.push({ type: "FOOTER", text: input.footer.trim() });
+  }
+  const metaButtons = (input.buttons ?? [])
+    .filter((b) => b.text.trim().length > 0)
+    .map(toMetaButton);
+  if (metaButtons.length) components.push({ type: "BUTTONS", buttons: metaButtons });
+
+  try {
+    const res = await fetch(
+      `https://graph.facebook.com/${GRAPH_VERSION}/${creds.wabaId}/message_templates`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${creds.token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          name: input.name.trim(),
+          language: toLanguageCode(input.language),
+          category: input.category.toUpperCase(),
+          components,
+        }),
+      },
+    );
+    const data = (await res.json()) as { id?: string; error?: { message?: string } };
+    if (!res.ok) return { ok: false, error: data?.error?.message ?? "Create failed." };
+    return { ok: true, id: data.id };
+  } catch (err) {
+    console.error("[templates] create error", err);
+    return { ok: false, error: "Couldn't reach Meta." };
+  }
+}
+
+/** DELETE /{waba-id}/message_templates?name= — removes every language of a template. */
+export async function deleteMetaTemplate(
+  shop: string,
+  name: string,
+): Promise<WriteResult> {
+  const creds = await getTemplateCredentials(shop);
+  if (!creds) return { ok: false, error: "WhatsApp isn't connected for this store." };
+  try {
+    const res = await fetch(
+      `https://graph.facebook.com/${GRAPH_VERSION}/${creds.wabaId}/message_templates` +
+        `?name=${encodeURIComponent(name)}`,
+      { method: "DELETE", headers: { Authorization: `Bearer ${creds.token}` } },
+    );
+    const data = (await res.json()) as {
+      success?: boolean;
+      error?: { message?: string };
+    };
+    if (!res.ok) return { ok: false, error: data?.error?.message ?? "Delete failed." };
+    return { ok: true };
+  } catch (err) {
+    console.error("[templates] delete error", err);
+    return { ok: false, error: "Couldn't reach Meta." };
+  }
+}

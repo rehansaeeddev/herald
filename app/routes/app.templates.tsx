@@ -30,10 +30,17 @@ import {
   type Template,
   type TemplateStatus,
 } from "../lib/templates.data";
+import { fetchMetaTemplates } from "../lib/templates.server";
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
-  await authenticate.admin(request);
-  return { templates: TEMPLATES };
+  const { session } = await authenticate.admin(request);
+  const result = await fetchMetaTemplates(session.shop);
+  if (result.ok) {
+    return { templates: result.templates, source: "meta" as const, syncError: null };
+  }
+  // Not connected or Meta unreachable → show the sample catalog so the page
+  // still demonstrates the module.
+  return { templates: TEMPLATES, source: "sample" as const, syncError: result.error };
 };
 
 /** Tabs across the top: All + one per status. `status: null` = no filter. */
@@ -57,7 +64,7 @@ function statusBadge(status: TemplateStatus) {
 }
 
 export default function TemplatesRoute() {
-  const { templates } = useLoaderData<typeof loader>();
+  const { templates, source, syncError } = useLoaderData<typeof loader>();
   const navigate = useNavigate();
   const toast = useAppToast();
 
@@ -201,6 +208,16 @@ export default function TemplatesRoute() {
             within minutes. Replies inside the 24-hour window don't need a template.
           </p>
         </Banner>
+
+        {source === "sample" ? (
+          <Banner tone="warning" title="Showing sample templates">
+            <p>
+              {syncError === "not_connected"
+                ? "Connect WhatsApp to sync your approved templates from Meta."
+                : "Couldn't sync templates from Meta right now — check your connection or refresh the access token. These are samples."}
+            </p>
+          </Banner>
+        ) : null}
 
         {rejectedCount > 0 ? (
           <Banner
