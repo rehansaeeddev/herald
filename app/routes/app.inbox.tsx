@@ -57,9 +57,8 @@ const PANE_STYLE: CSSProperties = {
 
 const SCROLL_STYLE: CSSProperties = { flex: 1, overflowY: "auto", minHeight: 0 };
 
-// Shopify's Built-for-Shopify recommended empty-state illustration.
-const EMPTY_ILLUSTRATION =
-  "https://cdn.shopify.com/static/images/polaris/patterns/callout.png";
+// Herald's own empty-state illustration (public/empty-state.svg).
+const EMPTY_ILLUSTRATION = "/empty-state.svg";
 
 type Filter = "all" | "unread";
 

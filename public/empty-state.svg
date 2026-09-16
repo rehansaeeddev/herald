@@ -1,0 +1,24 @@
+<svg width="220" height="180" viewBox="0 0 220 180" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="No messages yet">
+  <!-- Herald empty-state illustration: an outlined WhatsApp-style chat bubble
+       with a contact avatar and a subtle green read-tick accent. Line-art only
+       (no filled colored backgrounds), so it sits natively on the Polaris
+       surface in light or dark admin. -->
+  <g stroke="#8C9196" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">
+    <!-- Chat bubble -->
+    <path d="M52 34h116a16 16 0 0 1 16 16v58a16 16 0 0 1-16 16H86l-24 22v-22h-10a16 16 0 0 1-16-16V50a16 16 0 0 1 16-16Z" fill="#F6F6F7"/>
+    <!-- Message lines -->
+    <path d="M70 62h96" stroke="#C9CCCF"/>
+    <path d="M70 82h72" stroke="#C9CCCF"/>
+  </g>
+  <!-- Green read ticks (WhatsApp accent, used sparingly) -->
+  <g stroke="#25D366" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" fill="none">
+    <path d="M150 96l7 7 14-15"/>
+    <path d="M160 96l7 7 14-15"/>
+  </g>
+  <!-- Contact avatar -->
+  <g stroke="#8C9196" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="48" cy="140" r="24" fill="#FFFFFF"/>
+    <circle cx="48" cy="133" r="7"/>
+    <path d="M36 152a12 12 0 0 1 24 0"/>
+  </g>
+</svg>

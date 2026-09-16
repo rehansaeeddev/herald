@@ -28,10 +28,9 @@ import {
   type ContactRow,
 } from "../lib/contacts.server";
 
-// Shopify's Built-for-Shopify recommended empty-state illustration — native to
-// the admin, not a decorative background.
-const EMPTY_ILLUSTRATION =
-  "https://cdn.shopify.com/static/images/polaris/patterns/callout.png";
+// Herald's own empty-state illustration (public/empty-state.svg) — line-art,
+// native to the Polaris surface, not a decorative background.
+const EMPTY_ILLUSTRATION = "/empty-state.svg";
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   const { session } = await authenticate.admin(request);
