@@ -55,6 +55,10 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     templatesResult.ok
       ? templatesResult.templates
           .filter((t) => t.status === "approved")
+          // Our sender fills body text variables only. Skip templates that also
+          // need media-header or button parameters (they'd fail with Meta error
+          // 132012). Full media/button send support is a later enhancement.
+          .filter((t) => !t.buttonSpecs || t.buttonSpecs.length === 0)
           .map((t) => ({
             name: t.name,
             language: t.language,
