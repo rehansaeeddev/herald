@@ -248,6 +248,7 @@ const ABANDONED_QUERY = `
         totalPriceSet { shopMoney { amount currencyCode } }
         customer { firstName lastName phone }
         billingAddress { phone firstName lastName }
+        shippingAddress { phone firstName lastName }
         lineItems(first: 20) { edges { node { title quantity } } }
       } }
     }
@@ -301,10 +302,11 @@ export async function backfillFromShopify(
     }
     for (const edge of cJson?.data?.abandonedCheckouts?.edges ?? []) {
       const n = edge.node;
-      const phone = n?.customer?.phone || n?.billingAddress?.phone || null;
+      const phone =
+        n?.customer?.phone || n?.shippingAddress?.phone || n?.billingAddress?.phone || null;
       await saveCheckout(shop, {
         checkoutId: gidToId(n.id),
-        customerName: gqlName(n?.customer, n?.billingAddress),
+        customerName: gqlName(n?.customer, n?.shippingAddress || n?.billingAddress),
         phone,
         email: null, // email is a protected field we don't request/need here
         lineItems: gqlLineItems(n?.lineItems),
