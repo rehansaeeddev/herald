@@ -36,7 +36,11 @@ export type ConversationThread = {
   name: string;
   waId: string;
   phone: string | null;
+  email: string | null;
   ordersCount: number;
+  totalSpendCents: number;
+  /** When we first saw this contact (proxy for "customer since"). */
+  customerSince: string | null;
   tags: string[];
   shopifyCustomerId: string | null;
   windowOpen: boolean;
@@ -82,7 +86,10 @@ export async function getConversationThread(
     name: c.contact.name ?? c.contact.waId,
     waId: c.contact.waId,
     phone: c.contact.phone,
+    email: c.contact.email,
     ordersCount: c.contact.ordersCount,
+    totalSpendCents: c.contact.totalSpendCents,
+    customerSince: formatMonthYear(c.contact.createdAt),
     tags: asStringArray(c.contact.tags),
     shopifyCustomerId: c.contact.shopifyCustomerId,
     windowOpen,
@@ -288,6 +295,14 @@ export async function markConversationRead(
   return lastInbound?.waMessageId ?? null;
 }
 
+/** Marks a conversation resolved (closed) and clears its unread flag. */
+export async function resolveConversation(shop: string, conversationId: string) {
+  return db.conversation.updateMany({
+    where: { shop, id: conversationId },
+    data: { status: "closed", unread: false },
+  });
+}
+
 /**
  * Enriches a Contact from Shopify: matches the WhatsApp number to a Shopify
  * customer (by phone) and stores their name, order count, and customer id, so
@@ -385,6 +400,10 @@ function windowRemainingLabel(expiresAt: Date): string {
 
 function formatTime(d: Date): string {
   return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+}
+
+function formatMonthYear(d: Date): string {
+  return d.toLocaleDateString([], { month: "short", year: "numeric" });
 }
 
 function relativeTime(d: Date): string {

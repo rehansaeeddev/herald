@@ -15,6 +15,7 @@ import {
   Spinner,
   Text,
   TextField,
+  Tooltip,
 } from "@shopify/polaris";
 import { SearchIcon, SendIcon, ExternalIcon } from "@shopify/polaris-icons";
 import type { CSSProperties } from "react";
@@ -31,7 +32,9 @@ import {
   listConversations,
   markConversationRead,
   recordOutbound,
+  resolveConversation,
   startConversation,
+  type ConversationThread,
 } from "../lib/conversation.server";
 import { markMessageRead, sendTemplateMessage, sendTextMessage } from "../lib/whatsapp.server";
 
@@ -123,6 +126,13 @@ export const action = async ({ request }: ActionFunctionArgs) => {
     return { ok: result.ok, error: result.ok ? undefined : result.error };
   }
 
+  // Mark a conversation resolved (closed).
+  if (intent === "resolve") {
+    const conversationId = String(form.get("conversationId") ?? "");
+    if (conversationId) await resolveConversation(shop, conversationId);
+    return { ok: true };
+  }
+
   // Agent opened a thread → clear unread + send a read receipt (blue ticks).
   if (intent === "mark_read") {
     const conversationId = String(form.get("conversationId") ?? "");
@@ -149,6 +159,21 @@ export default function InboxRoute() {
   const replyFetcher = useFetcher<{ ok: boolean; error?: string }>();
   const replying = replyFetcher.state !== "idle";
   const markReadFetcher = useFetcher();
+  const resolveFetcher = useFetcher<{ ok: boolean }>();
+
+  const resolveConversationNow = () => {
+    if (!active) return;
+    resolveFetcher.submit(
+      { intent: "resolve", conversationId: active.id },
+      { method: "POST" },
+    );
+  };
+  useEffect(() => {
+    if (resolveFetcher.state === "idle" && resolveFetcher.data?.ok) {
+      toast.success("Conversation resolved.");
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [resolveFetcher.state, resolveFetcher.data]);
 
   // NOTE: background polling was removed — in the embedded app it fired a storm
   // of session-token requests that churned App Bridge auth and caused
@@ -218,13 +243,19 @@ export default function InboxRoute() {
   };
 
   return (
+    // NOTE (Section 4 — AI, not built yet): the mockup's "AI Auto-Pilot
+    // Settings" action belongs here as another secondaryAction, e.g.
+    //   { content: "AI Auto-Pilot", url: "/app/chatbot" }
+    // Left out until the AI layer is built.
     <Page
+      fullWidth
       title="Inbox"
       subtitle="WhatsApp conversations with your customers. Free-form replies allowed inside the 24-hour service window."
       primaryAction={{
         content: "New conversation",
         onAction: () => setNewOpen(true),
       }}
+      secondaryActions={[{ content: "Broadcast message", url: "/app/campaigns" }]}
     >
       <div style={{ display: "flex", gap: 16, height: "calc(100dvh - 190px)", minHeight: 480 }}>
         {/* LEFT — conversation list */}
@@ -297,22 +328,35 @@ export default function InboxRoute() {
                     <InlineStack gap="300" blockAlign="center">
                       <Avatar customer name={active.name} />
                       <BlockStack gap="050">
-                        <Text as="span" variant="bodyMd" fontWeight="semibold">{active.name}</Text>
-                        <Text as="span" tone="subdued" variant="bodySm">
-                          {active.phone ?? active.waId}
-                          {active.ordersCount ? ` · ${active.ordersCount} orders` : ""}
-                        </Text>
+                        <InlineStack gap="200" blockAlign="center">
+                          <Text as="span" variant="bodyMd" fontWeight="semibold">{active.name}</Text>
+                          <Badge tone="success">WhatsApp</Badge>
+                        </InlineStack>
+                        <InlineStack gap="150" blockAlign="center">
+                          {active.windowOpen ? <Dot tone="success" /> : null}
+                          <Text as="span" tone="subdued" variant="bodySm">
+                            {active.windowOpen ? "Online now" : (active.phone ?? active.waId)}
+                          </Text>
+                        </InlineStack>
                       </BlockStack>
                     </InlineStack>
-                    {active.shopifyCustomerId ? (
+                    <InlineStack gap="200" blockAlign="center">
+                      {active.shopifyCustomerId ? (
+                        <Button
+                          icon={ExternalIcon}
+                          url={`shopify://admin/customers/${active.shopifyCustomerId.split("/").pop()}`}
+                          target="_blank"
+                        >
+                          View profile
+                        </Button>
+                      ) : null}
                       <Button
-                        icon={ExternalIcon}
-                        url={`shopify://admin/customers/${active.shopifyCustomerId.split("/").pop()}`}
-                        target="_blank"
+                        onClick={resolveConversationNow}
+                        loading={resolveFetcher.state !== "idle"}
                       >
-                        View in Shopify
+                        Resolve
                       </Button>
-                    ) : null}
+                    </InlineStack>
                   </InlineStack>
                   {active.tags.length ? (
                     <Box paddingBlockStart="300">
@@ -374,6 +418,22 @@ export default function InboxRoute() {
                           ? `${active.windowLabel} left in the customer-service window · free-form replies allowed.`
                           : "Outside the 24-hour window — free-form replies may not deliver until the customer messages again."}
                       </Text>
+
+                      {/* Composer toolbar. AI Suggest is Section 4 — commented out:
+                      <Button size="slim" onClick={aiSuggest}>AI Suggest</Button>
+                      */}
+                      <InlineStack gap="200" blockAlign="center">
+                        <Tooltip content="Insert a template — coming soon">
+                          <Button size="slim" disabled>Templates</Button>
+                        </Tooltip>
+                        <Tooltip content="Attach media — coming soon (needs media support)">
+                          <Button size="slim" disabled>Attach</Button>
+                        </Tooltip>
+                        <Tooltip content="Emoji — coming soon">
+                          <Button size="slim" disabled>😊</Button>
+                        </Tooltip>
+                      </InlineStack>
+
                       <div
                         onKeyDown={(e) => {
                           if (e.key === "Enter" && !e.shiftKey) {
@@ -417,10 +477,106 @@ export default function InboxRoute() {
             )}
           </div>
         </div>
+
+        {/* CONTEXT — Shopify customer panel (right) */}
+        {active ? <CustomerContext thread={active} /> : null}
       </div>
 
       <NewConversationModal open={newOpen} onClose={() => setNewOpen(false)} />
     </Page>
+  );
+}
+
+function formatMoney(cents: number): string {
+  // Currency isn't stored per-contact yet; display in major units.
+  return `$${(cents / 100).toLocaleString(undefined, {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })}`;
+}
+
+function Stat({ label, value }: { label: string; value: string }) {
+  return (
+    <BlockStack gap="050">
+      <Text as="span" tone="subdued" variant="bodySm">{label}</Text>
+      <Text as="span" variant="bodyMd" fontWeight="semibold">{value}</Text>
+    </BlockStack>
+  );
+}
+
+/** Right-hand Shopify customer panel. */
+function CustomerContext({ thread }: { thread: ConversationThread }) {
+  const adminId = thread.shopifyCustomerId?.split("/").pop();
+  return (
+    <div style={{ flex: "0 0 320px", maxWidth: 320, minWidth: 0, display: "flex" }}>
+      <div style={PANE_STYLE}>
+        <Box padding="400" borderBlockEndWidth="025" borderColor="border">
+          <InlineStack align="space-between" blockAlign="center">
+            <Text as="h2" variant="headingSm">Customer context</Text>
+            {adminId ? (
+              <Button
+                variant="plain"
+                icon={ExternalIcon}
+                url={`shopify://admin/customers/${adminId}`}
+                target="_blank"
+              >
+                Shopify
+              </Button>
+            ) : null}
+          </InlineStack>
+        </Box>
+
+        <div style={SCROLL_STYLE}>
+          <Box padding="400">
+            <BlockStack gap="400">
+              <InlineStack gap="300" blockAlign="center">
+                <Avatar customer name={thread.name} />
+                <BlockStack gap="050">
+                  <Text as="span" variant="bodyMd" fontWeight="semibold">{thread.name}</Text>
+                  <Text as="span" tone="subdued" variant="bodySm">
+                    {thread.email ?? thread.phone ?? thread.waId}
+                  </Text>
+                </BlockStack>
+              </InlineStack>
+
+              <InlineStack gap="500" wrap>
+                <Stat label="Total spend" value={formatMoney(thread.totalSpendCents)} />
+                <Stat label="Orders" value={String(thread.ordersCount)} />
+                <Stat label="Customer since" value={thread.customerSince ?? "—"} />
+              </InlineStack>
+
+              <Divider />
+
+              {/* Active order — live details need the read_orders scope (Tier 2). */}
+              <BlockStack gap="200">
+                <Text as="h3" variant="headingSm">Active order</Text>
+                <Box background="bg-surface-secondary" borderRadius="200" padding="300">
+                  <Text as="p" tone="subdued" variant="bodySm">
+                    Live order details (items, fulfillment status, shipping address)
+                    need the read_orders scope. Add it to sync the customer’s latest
+                    order here.
+                  </Text>
+                </Box>
+              </BlockStack>
+
+              {thread.tags.length ? (
+                <>
+                  <Divider />
+                  <BlockStack gap="200">
+                    <Text as="h3" variant="headingSm">Customer tags</Text>
+                    <InlineStack gap="150" wrap>
+                      {thread.tags.map((t) => <Badge key={t}>{t}</Badge>)}
+                    </InlineStack>
+                  </BlockStack>
+                </>
+              ) : null}
+
+              {/* Agent notes + AI summary are Section 4 — omitted until built. */}
+            </BlockStack>
+          </Box>
+        </div>
+      </div>
+    </div>
   );
 }
 
