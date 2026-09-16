@@ -220,6 +220,7 @@ export default function ContactsRoute() {
 
   return (
     <Page
+      fullWidth
       title="Contacts"
       subtitle="Customers with a phone number and their WhatsApp marketing consent."
       primaryAction={{

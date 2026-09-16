@@ -255,6 +255,7 @@ export default function CartsRoute() {
 
   return (
     <Page
+      fullWidth
       title="Carts & orders"
       subtitle="Recover abandoned checkouts and confirm orders over WhatsApp."
       primaryAction={{

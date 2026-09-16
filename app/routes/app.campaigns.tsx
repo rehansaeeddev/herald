@@ -183,6 +183,7 @@ export default function CampaignsRoute() {
 
   return (
     <Page
+      fullWidth
       title="Campaigns"
       subtitle="One-off WhatsApp broadcasts to a segment. For repeatable sends, use Automations."
       primaryAction={{ content: "Create campaign", onAction: () => setCreateOpen(true) }}

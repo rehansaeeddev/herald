@@ -144,6 +144,7 @@ export default function AutomationsRoute() {
 
   return (
     <Page
+      fullWidth
       title="Automations"
       subtitle="Message sequences Herald sends on your behalf."
       primaryAction={{ content: "Create automation", onAction: () => setCreateOpen(true) }}

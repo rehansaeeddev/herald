@@ -69,6 +69,7 @@ export default function SegmentsRoute() {
 
   return (
     <Page
+      fullWidth
       title="Segments"
       subtitle="Reusable, opted-in contact groups to target campaigns."
       primaryAction={{ content: "Create segment", onAction: () => setCreateOpen(true) }}
