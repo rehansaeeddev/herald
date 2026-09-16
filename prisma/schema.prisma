@@ -350,6 +350,7 @@ model Checkout {
   currency         String?
   abandonedAt      DateTime // last checkout activity (updated_at)
   status           String    @default("open") // "open" | "recovered"
+  contactedAt      DateTime? // last time a recovery message was sent
   recoveredAt      DateTime?
   recoveredOrderId String?
   createdAt        DateTime  @default(now())

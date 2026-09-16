@@ -2,6 +2,7 @@ import type { ActionFunctionArgs, LoaderFunctionArgs } from "react-router";
 import { useFetcher, useLoaderData } from "react-router";
 import {
   Badge,
+  Banner,
   BlockStack,
   Box,
   Button,
@@ -11,21 +12,29 @@ import {
   IndexTable,
   InlineGrid,
   InlineStack,
+  Modal,
   Page,
+  Select,
   Text,
-  Tooltip,
+  TextField,
   useSetIndexFiltersMode,
 } from "@shopify/polaris";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { authenticate } from "../shopify.server";
 import { useAppToast } from "../hooks/useAppToast";
+import { extractVariables } from "../lib/templates.data";
+import { fetchMetaTemplates } from "../lib/templates.server";
+import { recordOutbound, startConversation } from "../lib/conversation.server";
+import { sendTemplateMessage } from "../lib/whatsapp.server";
 import {
   backfillFromShopify,
   getCartMetrics,
+  getCheckout,
   listAbandonedCheckouts,
   listCodOrders,
   listOrders,
+  markCheckoutContacted,
 } from "../lib/orders.server";
 
 const EMPTY_ILLUSTRATION = "/empty-state.svg";
@@ -33,24 +42,82 @@ const EMPTY_ILLUSTRATION = "/empty-state.svg";
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   const { session } = await authenticate.admin(request);
   const shop = session.shop;
-  const [abandoned, orders, cod, metrics] = await Promise.all([
+  const [abandoned, orders, cod, metrics, templatesResult] = await Promise.all([
     listAbandonedCheckouts(shop),
     listOrders(shop),
     listCodOrders(shop),
     getCartMetrics(shop),
+    // Approved templates for the recovery modal. Resilient: if Meta is
+    // unreachable/not connected, the page still loads with an empty list.
+    fetchMetaTemplates(shop).catch(() => ({ ok: false as const, error: "unreachable" })),
   ]);
-  return { abandoned, orders, cod, metrics };
+  const templates =
+    templatesResult.ok
+      ? templatesResult.templates
+          .filter((t) => t.status === "approved")
+          .map((t) => ({
+            name: t.name,
+            language: t.language,
+            variables: extractVariables(t.body),
+            sampleValues: t.sampleValues ?? {},
+          }))
+      : [];
+  return { abandoned, orders, cod, metrics, templates };
 };
 
 export const action = async ({ request }: ActionFunctionArgs) => {
   const { admin, session } = await authenticate.admin(request);
   const form = await request.formData();
-  if (String(form.get("intent")) === "backfill") {
-    const result = await backfillFromShopify(session.shop, admin);
+  const shop = session.shop;
+  const intent = String(form.get("intent"));
+
+  if (intent === "backfill") {
+    const result = await backfillFromShopify(shop, admin);
     return result.error
       ? { ok: false, error: result.error }
       : { ok: true, ...result };
   }
+
+  // Manual recovery send (stage 2): send an approved template to one checkout.
+  if (intent === "send_recovery") {
+    const checkoutId = String(form.get("checkoutId") ?? "");
+    const template = String(form.get("template") ?? "");
+    const language = String(form.get("language") ?? "en_US");
+    let variables: string[] = [];
+    try {
+      variables = JSON.parse(String(form.get("variables") ?? "[]"));
+    } catch {
+      variables = [];
+    }
+
+    const checkout = await getCheckout(shop, checkoutId);
+    if (!checkout?.waId) {
+      return { ok: false, error: "This checkout has no usable phone number." };
+    }
+    if (!template) return { ok: false, error: "Pick a template to send." };
+
+    // Ensure a contact + conversation exist so the send shows in the Inbox.
+    const conversationId = await startConversation(shop, {
+      waId: checkout.waId,
+      name: checkout.customerName,
+      phone: checkout.phone,
+    });
+    const result = await sendTemplateMessage(shop, {
+      to: checkout.waId,
+      template,
+      language,
+      variables,
+    });
+    await recordOutbound(shop, conversationId, {
+      type: "template",
+      templateName: template,
+      waMessageId: result.ok ? result.messageId : null,
+      status: result.ok ? "sent" : "failed",
+    });
+    if (result.ok) await markCheckoutContacted(shop, checkoutId);
+    return { ok: result.ok, error: result.ok ? undefined : result.error };
+  }
+
   return { ok: false, error: "Unknown action." };
 };
 
@@ -66,10 +133,13 @@ function formatMoney(cents: number, currency: string | null): string {
   return `$${amount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
+type AbandonedRow = Awaited<ReturnType<typeof listAbandonedCheckouts>>[number];
+
 export default function CartsRoute() {
-  const { abandoned, orders, cod, metrics } = useLoaderData<typeof loader>();
+  const { abandoned, orders, cod, metrics, templates } = useLoaderData<typeof loader>();
   const toast = useAppToast();
   const [tab, setTab] = useState(0);
+  const [messaging, setMessaging] = useState<AbandonedRow | null>(null);
   const { mode, setMode } = useSetIndexFiltersMode();
 
   const backfill = useFetcher<{ ok: boolean; orders?: number; checkouts?: number; error?: string }>();
@@ -147,7 +217,7 @@ export default function CartsRoute() {
           />
 
           {tab === 0 ? (
-            <AbandonedTable rows={abandoned} />
+            <AbandonedTable rows={abandoned} onMessage={setMessaging} />
           ) : tab === 1 ? (
             <OrdersTable rows={orders} cod={false} />
           ) : (
@@ -155,7 +225,150 @@ export default function CartsRoute() {
           )}
         </Card>
       </BlockStack>
+
+      <SendRecoveryModal
+        checkout={messaging}
+        templates={templates}
+        onClose={() => setMessaging(null)}
+      />
     </Page>
+  );
+}
+
+function SendRecoveryModal({
+  checkout,
+  templates,
+  onClose,
+}: {
+  checkout: AbandonedRow | null;
+  templates: { name: string; language: string; variables: string[]; sampleValues: Record<string, string> }[];
+  onClose: () => void;
+}) {
+  const toast = useAppToast();
+  const fetcher = useFetcher<{ ok: boolean; error?: string }>();
+  const sending = fetcher.state !== "idle";
+  const [templateName, setTemplateName] = useState("");
+  const [values, setValues] = useState<Record<string, string>>({});
+
+  const selected = useMemo(
+    () => templates.find((t) => t.name === templateName) ?? null,
+    [templates, templateName],
+  );
+
+  // Reset the picker each time the modal opens for a new checkout.
+  useEffect(() => {
+    if (checkout) {
+      const first = templates[0]?.name ?? "";
+      setTemplateName(first);
+      setValues({});
+    }
+  }, [checkout, templates]);
+
+  // Prefill variable inputs from the template's sample values.
+  useEffect(() => {
+    if (selected) {
+      const seed: Record<string, string> = {};
+      for (const v of selected.variables) seed[v] = selected.sampleValues[v] ?? "";
+      setValues(seed);
+    }
+  }, [selected]);
+
+  useEffect(() => {
+    if (fetcher.state === "idle" && fetcher.data) {
+      if (fetcher.data.ok) {
+        toast.success("Recovery message sent.");
+        onClose();
+      } else {
+        toast.error(fetcher.data.error ?? "Send failed.");
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fetcher.state, fetcher.data]);
+
+  const send = () => {
+    if (!checkout || !selected) return;
+    const orderedValues = selected.variables.map((v) => values[v] ?? "");
+    fetcher.submit(
+      {
+        intent: "send_recovery",
+        checkoutId: checkout.id,
+        template: selected.name,
+        language: selected.language,
+        variables: JSON.stringify(orderedValues),
+      },
+      { method: "POST" },
+    );
+  };
+
+  const noTemplates = templates.length === 0;
+
+  return (
+    <Modal
+      open={checkout !== null}
+      onClose={onClose}
+      title="Send recovery message"
+      primaryAction={{
+        content: "Send",
+        onAction: send,
+        loading: sending,
+        disabled: noTemplates || !selected,
+      }}
+      secondaryActions={[{ content: "Cancel", onAction: onClose }]}
+    >
+      {checkout ? (
+        <Modal.Section>
+          <BlockStack gap="400">
+            <BlockStack gap="100">
+              <Text as="span" variant="bodyMd" fontWeight="semibold">{checkout.customerName}</Text>
+              <Text as="span" tone="subdued" variant="bodySm">
+                {checkout.phone} · {checkout.items} · {formatMoney(checkout.totalCents, checkout.currency)}
+              </Text>
+            </BlockStack>
+
+            <Banner tone="warning">
+              <p>
+                Only message customers who expect to hear from you on WhatsApp.
+                This goes out as an approved template.
+              </p>
+            </Banner>
+
+            {noTemplates ? (
+              <Banner tone="critical">
+                <p>
+                  No approved templates found. Create and get one approved in the
+                  Templates section first.
+                </p>
+              </Banner>
+            ) : (
+              <>
+                <Select
+                  label="Template"
+                  options={templates.map((t) => ({ label: t.name, value: t.name }))}
+                  value={templateName}
+                  onChange={setTemplateName}
+                />
+                {selected && selected.variables.length > 0 ? (
+                  <BlockStack gap="200">
+                    <Text as="span" variant="bodySm" tone="subdued">
+                      Fill the template variables:
+                    </Text>
+                    {selected.variables.map((v) => (
+                      <TextField
+                        key={v}
+                        label={`{{${v}}}`}
+                        autoComplete="off"
+                        value={values[v] ?? ""}
+                        onChange={(val) => setValues((s) => ({ ...s, [v]: val }))}
+                      />
+                    ))}
+                  </BlockStack>
+                ) : null}
+              </>
+            )}
+          </BlockStack>
+        </Modal.Section>
+      ) : null}
+    </Modal>
   );
 }
 
@@ -173,8 +386,10 @@ function MetricCard({ label, value, sub }: { label: string; value: string; sub: 
 
 function AbandonedTable({
   rows,
+  onMessage,
 }: {
-  rows: Awaited<ReturnType<typeof listAbandonedCheckouts>>;
+  rows: AbandonedRow[];
+  onMessage: (row: AbandonedRow) => void;
 }) {
   if (rows.length === 0) {
     return (
@@ -213,10 +428,12 @@ function AbandonedTable({
             </BlockStack>
           </IndexTable.Cell>
           <IndexTable.Cell>
-            {c.phone ? (
-              <Badge tone="attention">Not contacted</Badge>
-            ) : (
+            {!c.phone ? (
               <Badge>No phone number</Badge>
+            ) : c.contacted ? (
+              <Badge tone="success">Reminder sent</Badge>
+            ) : (
+              <Badge tone="attention">Not contacted</Badge>
             )}
           </IndexTable.Cell>
           <IndexTable.Cell>
@@ -231,10 +448,13 @@ function AbandonedTable({
             <Text as="span" tone="subdued" variant="bodyMd">{c.abandoned}</Text>
           </IndexTable.Cell>
           <IndexTable.Cell>
-            {/* Sending is stage 2 — the button is here but disabled for now. */}
-            <Tooltip content="Sending recovery messages comes next (stage 2)">
-              <Button size="slim" disabled>Message</Button>
-            </Tooltip>
+            <Button
+              size="slim"
+              disabled={!c.phone}
+              onClick={() => onMessage(c)}
+            >
+              {c.contacted ? "Message again" : "Message"}
+            </Button>
           </IndexTable.Cell>
         </IndexTable.Row>
       ))}

@@ -341,6 +341,7 @@ export type CheckoutRow = {
   totalCents: number;
   currency: string | null;
   abandoned: string; // relative time
+  contacted: boolean;
   recovered: boolean;
   recoveredOrderNumber: string | null;
 };
@@ -413,10 +414,21 @@ export async function listAbandonedCheckouts(shop: string): Promise<CheckoutRow[
       totalCents: c.totalCents,
       currency: c.currency,
       abandoned: relativeTime(c.abandonedAt),
+      contacted: Boolean(c.contactedAt),
       recovered: false,
       recoveredOrderNumber: null,
     };
   });
+}
+
+/** A single checkout, for sending a recovery message. */
+export async function getCheckout(shop: string, id: string) {
+  return db.checkout.findFirst({ where: { shop, id } });
+}
+
+/** Stamp a checkout as contacted (after a recovery send). */
+export async function markCheckoutContacted(shop: string, id: string) {
+  await db.checkout.updateMany({ where: { shop, id }, data: { contactedAt: new Date() } });
 }
 
 export async function listOrders(shop: string): Promise<OrderRow[]> {
