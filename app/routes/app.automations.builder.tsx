@@ -163,7 +163,7 @@ export default function AutomationBuilderRoute() {
         },
         {
           content: "Duplicate",
-          onAction: () => toast.success(`Duplicated as \"${name} (copy)\".`),
+          onAction: () => toast.success(`Duplicated as "${name} (copy)".`),
         },
       ]}
     >
