@@ -23,6 +23,8 @@ import { useEffect, useMemo, useState } from "react";
 
 import { authenticate } from "../shopify.server";
 import { useAppToast } from "../hooks/useAppToast";
+import { usePagination } from "../hooks/usePagination";
+import { TablePagination } from "../components/TablePagination";
 import { extractVariables } from "../lib/templates.data";
 import { fetchMetaTemplates } from "../lib/templates.server";
 import { recordOutbound, startConversation } from "../lib/conversation.server";
@@ -153,6 +155,10 @@ export default function CartsRoute() {
   const [messaging, setMessaging] = useState<AbandonedRow | null>(null);
   const { mode, setMode } = useSetIndexFiltersMode();
 
+  const abandonedPager = usePagination(abandoned, 10, "abandoned");
+  const ordersPager = usePagination(orders, 10, "orders");
+  const codPager = usePagination(cod, 10, "cod");
+
   const backfill = useFetcher<{ ok: boolean; orders?: number; checkouts?: number; error?: string }>();
   const syncing = backfill.state !== "idle";
   useEffect(() => {
@@ -228,11 +234,47 @@ export default function CartsRoute() {
           />
 
           {tab === 0 ? (
-            <AbandonedTable rows={abandoned} onMessage={setMessaging} />
+            <>
+              <AbandonedTable rows={abandonedPager.pageItems} onMessage={setMessaging} />
+              <TablePagination
+                pageSize={abandonedPager.pageSize}
+                onPageSize={abandonedPager.setPageSize}
+                hasPrevious={abandonedPager.hasPrevious}
+                hasNext={abandonedPager.hasNext}
+                onPrevious={abandonedPager.onPrevious}
+                onNext={abandonedPager.onNext}
+                label={abandonedPager.label}
+                total={abandoned.length}
+              />
+            </>
           ) : tab === 1 ? (
-            <OrdersTable rows={orders} cod={false} />
+            <>
+              <OrdersTable rows={ordersPager.pageItems} cod={false} />
+              <TablePagination
+                pageSize={ordersPager.pageSize}
+                onPageSize={ordersPager.setPageSize}
+                hasPrevious={ordersPager.hasPrevious}
+                hasNext={ordersPager.hasNext}
+                onPrevious={ordersPager.onPrevious}
+                onNext={ordersPager.onNext}
+                label={ordersPager.label}
+                total={orders.length}
+              />
+            </>
           ) : (
-            <OrdersTable rows={cod} cod />
+            <>
+              <OrdersTable rows={codPager.pageItems} cod />
+              <TablePagination
+                pageSize={codPager.pageSize}
+                onPageSize={codPager.setPageSize}
+                hasPrevious={codPager.hasPrevious}
+                hasNext={codPager.hasNext}
+                onPrevious={codPager.onPrevious}
+                onNext={codPager.onNext}
+                label={codPager.label}
+                total={cod.length}
+              />
+            </>
           )}
         </Card>
       </BlockStack>

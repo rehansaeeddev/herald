@@ -20,6 +20,8 @@ import { useEffect, useState } from "react";
 
 import { authenticate } from "../shopify.server";
 import { useAppToast } from "../hooks/useAppToast";
+import { usePagination } from "../hooks/usePagination";
+import { TablePagination } from "../components/TablePagination";
 import {
   createAutomation,
   listAutomations,
@@ -84,6 +86,7 @@ export default function AutomationsRoute() {
   const toast = useAppToast();
   const [createOpen, setCreateOpen] = useState(false);
   const statusFetcher = useFetcher();
+  const pager = usePagination(rows, 10);
 
   const toggle = (row: AutomationRow) => {
     const next = row.status === "active" ? "paused" : "active";
@@ -138,7 +141,7 @@ export default function AutomationsRoute() {
           ) : (
             <IndexTable
               resourceName={{ singular: "automation", plural: "automations" }}
-              itemCount={rows.length}
+              itemCount={pager.pageItems.length}
               selectable={false}
               headings={[
                 { title: "Automation" },
@@ -150,7 +153,7 @@ export default function AutomationsRoute() {
                 { title: "On" },
               ]}
             >
-              {rows.map((a, i) => (
+              {pager.pageItems.map((a, i) => (
                 <IndexTable.Row id={a.id} key={a.id} position={i}>
                   <IndexTable.Cell>
                     <BlockStack gap="050">
@@ -193,6 +196,16 @@ export default function AutomationsRoute() {
               ))}
             </IndexTable>
           )}
+          <TablePagination
+            pageSize={pager.pageSize}
+            onPageSize={pager.setPageSize}
+            hasPrevious={pager.hasPrevious}
+            hasNext={pager.hasNext}
+            onPrevious={pager.onPrevious}
+            onNext={pager.onNext}
+            label={pager.label}
+            total={rows.length}
+          />
         </Card>
 
         {/* Recommended recipes to add. */}

@@ -21,6 +21,8 @@ import { useEffect, useMemo, useState } from "react";
 
 import { authenticate } from "../shopify.server";
 import { useAppToast } from "../hooks/useAppToast";
+import { usePagination } from "../hooks/usePagination";
+import { TablePagination } from "../components/TablePagination";
 import { extractVariables } from "../lib/templates.data";
 import { fetchMetaTemplates } from "../lib/templates.server";
 import {
@@ -122,6 +124,8 @@ export default function CampaignsRoute() {
     return id === "all" ? rows : rows.filter((r) => r.status === id);
   }, [rows, tab]);
 
+  const pager = usePagination(visible, 10, tab);
+
   return (
     <Page
       title="Campaigns"
@@ -175,7 +179,7 @@ export default function CampaignsRoute() {
           />
           <IndexTable
             resourceName={{ singular: "campaign", plural: "campaigns" }}
-            itemCount={visible.length}
+            itemCount={pager.pageItems.length}
             selectable={false}
             emptyState={
               <Box padding="800">
@@ -200,7 +204,7 @@ export default function CampaignsRoute() {
               { title: "Revenue", alignment: "end" },
             ]}
           >
-            {visible.map((c, i) => (
+            {pager.pageItems.map((c, i) => (
               <IndexTable.Row
                 id={c.id}
                 key={c.id}
@@ -241,6 +245,16 @@ export default function CampaignsRoute() {
               </IndexTable.Row>
             ))}
           </IndexTable>
+          <TablePagination
+            pageSize={pager.pageSize}
+            onPageSize={pager.setPageSize}
+            hasPrevious={pager.hasPrevious}
+            hasNext={pager.hasNext}
+            onPrevious={pager.onPrevious}
+            onNext={pager.onNext}
+            label={pager.label}
+            total={visible.length}
+          />
         </Card>
       </BlockStack>
 

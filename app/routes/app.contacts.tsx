@@ -24,6 +24,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { authenticate } from "../shopify.server";
 import { useAppToast } from "../hooks/useAppToast";
+import { usePagination } from "../hooks/usePagination";
+import { TablePagination } from "../components/TablePagination";
 import { parseCsv, toCsv } from "../lib/csv";
 import {
   importContacts,
@@ -192,8 +194,10 @@ export default function ContactsRoute() {
     return sorted;
   }, [rows, query, selectedTab, sortKey]);
 
+  const pager = usePagination(visible, 10, `${selectedTab}|${query}|${sortKey}`);
+
   const { selectedResources, allResourcesSelected, handleSelectionChange, clearSelection } =
-    useIndexResourceState(visible.map((c) => ({ id: c.id })));
+    useIndexResourceState(pager.pageItems.map((c) => ({ id: c.id })));
 
   const submitConsent = (consent: ConsentStatus) => {
     if (selectedResources.length === 0) return;
@@ -267,7 +271,7 @@ export default function ContactsRoute() {
           />
           <IndexTable
             resourceName={{ singular: "contact", plural: "contacts" }}
-            itemCount={visible.length}
+            itemCount={pager.pageItems.length}
             selectedItemsCount={allResourcesSelected ? "All" : selectedResources.length}
             onSelectionChange={handleSelectionChange}
             emptyState={
@@ -297,7 +301,7 @@ export default function ContactsRoute() {
               { title: "Last message" },
             ]}
           >
-            {visible.map((c, i) => (
+            {pager.pageItems.map((c, i) => (
               <IndexTable.Row
                 id={c.id}
                 key={c.id}
@@ -344,6 +348,16 @@ export default function ContactsRoute() {
               </IndexTable.Row>
             ))}
           </IndexTable>
+          <TablePagination
+            pageSize={pager.pageSize}
+            onPageSize={pager.setPageSize}
+            hasPrevious={pager.hasPrevious}
+            hasNext={pager.hasNext}
+            onPrevious={pager.onPrevious}
+            onNext={pager.onNext}
+            label={pager.label}
+            total={visible.length}
+          />
         </Card>
       </BlockStack>
 
