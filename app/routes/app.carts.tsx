@@ -62,7 +62,14 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
             sampleValues: t.sampleValues ?? {},
           }))
       : [];
-  return { abandoned, orders, cod, metrics, templates };
+  // Distinguish "connection/token problem" from "genuinely no approved
+  // templates" so the modal can tell the merchant what to actually fix.
+  const templatesError = templatesResult.ok
+    ? null
+    : templatesResult.error === "not_connected"
+      ? "WhatsApp isn’t connected for this store."
+      : `Couldn’t load templates from Meta: ${templatesResult.error}`;
+  return { abandoned, orders, cod, metrics, templates, templatesError };
 };
 
 export const action = async ({ request }: ActionFunctionArgs) => {
@@ -136,7 +143,7 @@ function formatMoney(cents: number, currency: string | null): string {
 type AbandonedRow = Awaited<ReturnType<typeof listAbandonedCheckouts>>[number];
 
 export default function CartsRoute() {
-  const { abandoned, orders, cod, metrics, templates } = useLoaderData<typeof loader>();
+  const { abandoned, orders, cod, metrics, templates, templatesError } = useLoaderData<typeof loader>();
   const toast = useAppToast();
   const [tab, setTab] = useState(0);
   const [messaging, setMessaging] = useState<AbandonedRow | null>(null);
@@ -229,6 +236,7 @@ export default function CartsRoute() {
       <SendRecoveryModal
         checkout={messaging}
         templates={templates}
+        templatesError={templatesError}
         onClose={() => setMessaging(null)}
       />
     </Page>
@@ -238,10 +246,12 @@ export default function CartsRoute() {
 function SendRecoveryModal({
   checkout,
   templates,
+  templatesError,
   onClose,
 }: {
   checkout: AbandonedRow | null;
   templates: { name: string; language: string; variables: string[]; sampleValues: Record<string, string> }[];
+  templatesError: string | null;
   onClose: () => void;
 }) {
   const toast = useAppToast();
@@ -332,7 +342,14 @@ function SendRecoveryModal({
               </p>
             </Banner>
 
-            {noTemplates ? (
+            {templatesError ? (
+              <Banner tone="critical" title="Couldn’t load templates">
+                <p>
+                  {templatesError} Check the WhatsApp connection (the dev token may
+                  have expired) and reload.
+                </p>
+              </Banner>
+            ) : noTemplates ? (
               <Banner tone="critical">
                 <p>
                   No approved templates found. Create and get one approved in the
