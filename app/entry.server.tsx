@@ -5,6 +5,11 @@ import type { EntryContext } from "react-router";
 import { createReadableStreamFromReadable } from "@react-router/node";
 import { isbot } from "isbot";
 import { addDocumentResponseHeaders } from "./shopify.server";
+import { startPoller } from "./lib/poller.server";
+
+// Start the dev job poller once when the server module loads (guarded against
+// HMR restarts). Production should disable this and run a dedicated worker.
+startPoller();
 
 export const streamTimeout = 5000;
 

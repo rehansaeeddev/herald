@@ -29,9 +29,11 @@ import {
   countSubscribed,
   createCampaign,
   listCampaigns,
+  markCampaignScheduled,
   sendCampaign,
   type CampaignRow,
 } from "../lib/campaigns.server";
+import { enqueueJob } from "../lib/scheduler.server";
 
 const EMPTY_ILLUSTRATION = "/empty-state.svg";
 
@@ -77,12 +79,34 @@ export const action = async ({ request }: ActionFunctionArgs) => {
     const campaignId = String(form.get("campaignId") ?? "");
     const template = String(form.get("template") ?? "");
     const language = String(form.get("language") ?? "en_US");
+    const scheduleAt = String(form.get("scheduleAt") ?? "");
     let variables: string[] = [];
     try {
       variables = JSON.parse(String(form.get("variables") ?? "[]"));
     } catch {
       variables = [];
     }
+    if (!template) return { ok: false, error: "Pick a template." };
+
+    // Schedule for later → enqueue a job the poller sends at runAt.
+    if (scheduleAt) {
+      const runAt = new Date(scheduleAt);
+      if (Number.isNaN(runAt.getTime()) || runAt.getTime() < Date.now()) {
+        return { ok: false, error: "Pick a future date/time to schedule." };
+      }
+      await markCampaignScheduled(shop, { campaignId, template, runAt });
+      await enqueueJob({
+        shop,
+        kind: "campaign_send",
+        campaignId,
+        templateName: template,
+        language,
+        variables,
+        runAt,
+      });
+      return { ok: true, scheduled: true };
+    }
+
     const result = await sendCampaign(shop, { campaignId, template, language, variables });
     return { ok: result.ok, sent: result.sent, failed: result.failed, capped: result.capped, error: result.error };
   }
@@ -292,10 +316,12 @@ function SendCampaignModal({
   onClose: () => void;
 }) {
   const toast = useAppToast();
-  const fetcher = useFetcher<{ ok: boolean; sent?: number; failed?: number; capped?: boolean; error?: string }>();
+  const fetcher = useFetcher<{ ok: boolean; sent?: number; failed?: number; capped?: boolean; scheduled?: boolean; error?: string }>();
   const sending = fetcher.state !== "idle";
   const [templateName, setTemplateName] = useState("");
   const [values, setValues] = useState<Record<string, string>>({});
+  const [when, setWhen] = useState<"now" | "later">("now");
+  const [scheduleAt, setScheduleAt] = useState("");
 
   const selected = useMemo(
     () => templates.find((t) => t.name === templateName) ?? null,
@@ -320,12 +346,16 @@ function SendCampaignModal({
   useEffect(() => {
     if (fetcher.state === "idle" && fetcher.data) {
       if (fetcher.data.ok) {
-        toast.success(
-          `Sent to ${fetcher.data.sent} contact${fetcher.data.sent === 1 ? "" : "s"}` +
-            (fetcher.data.failed ? `, ${fetcher.data.failed} failed` : "") +
-            (fetcher.data.capped ? " (capped at 200 — use a queue for larger lists)" : "") +
-            ".",
-        );
+        if (fetcher.data.scheduled) {
+          toast.success("Campaign scheduled.");
+        } else {
+          toast.success(
+            `Sent to ${fetcher.data.sent} contact${fetcher.data.sent === 1 ? "" : "s"}` +
+              (fetcher.data.failed ? `, ${fetcher.data.failed} failed` : "") +
+              (fetcher.data.capped ? " (capped at 200 — use a queue for larger lists)" : "") +
+              ".",
+          );
+        }
         onClose();
       } else {
         toast.error(fetcher.data.error ?? "Send failed.");
@@ -344,6 +374,7 @@ function SendCampaignModal({
         template: selected.name,
         language: selected.language,
         variables: JSON.stringify(ordered),
+        scheduleAt: when === "later" ? scheduleAt : "",
       },
       { method: "POST" },
     );
@@ -358,10 +389,19 @@ function SendCampaignModal({
       onClose={onClose}
       title="Send campaign"
       primaryAction={{
-        content: noRecipients ? "No recipients" : `Send to ${subscribedCount}`,
+        content: noRecipients
+          ? "No recipients"
+          : when === "later"
+            ? "Schedule"
+            : `Send to ${subscribedCount}`,
         onAction: send,
         loading: sending,
-        disabled: noTemplates || !selected || noRecipients || Boolean(templatesError),
+        disabled:
+          noTemplates ||
+          !selected ||
+          noRecipients ||
+          Boolean(templatesError) ||
+          (when === "later" && !scheduleAt),
       }}
       secondaryActions={[{ content: "Cancel", onAction: onClose }]}
     >
@@ -421,6 +461,26 @@ function SendCampaignModal({
                       />
                     ))}
                   </BlockStack>
+                ) : null}
+
+                <Select
+                  label="When to send"
+                  options={[
+                    { label: "Send now", value: "now" },
+                    { label: "Schedule for later", value: "later" },
+                  ]}
+                  value={when}
+                  onChange={(v) => setWhen(v as "now" | "later")}
+                />
+                {when === "later" ? (
+                  <TextField
+                    label="Send at"
+                    type="datetime-local"
+                    autoComplete="off"
+                    value={scheduleAt}
+                    onChange={setScheduleAt}
+                    helpText="The scheduler sends it at this time (your server's local time)."
+                  />
                 ) : null}
               </>
             )}

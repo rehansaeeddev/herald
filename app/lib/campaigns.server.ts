@@ -96,6 +96,17 @@ export async function countSubscribed(shop: string): Promise<number> {
   return db.contact.count({ where: { shop, consentStatus: "subscribed" } });
 }
 
+/** Mark a campaign as scheduled (the poller sends it at runAt). */
+export async function markCampaignScheduled(
+  shop: string,
+  input: { campaignId: string; template: string; runAt: Date },
+) {
+  await db.campaign.updateMany({
+    where: { shop, id: input.campaignId },
+    data: { status: "scheduled", templateName: input.template, scheduledAt: input.runAt },
+  });
+}
+
 // Safety cap for a single synchronous broadcast. Larger lists need a background
 // queue (Meta throughput limits + request timeouts) — that's a later build.
 const MAX_BROADCAST = 200;

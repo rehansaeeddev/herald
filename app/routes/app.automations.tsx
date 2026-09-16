@@ -2,6 +2,7 @@ import type { ActionFunctionArgs, LoaderFunctionArgs } from "react-router";
 import { useFetcher, useLoaderData } from "react-router";
 import {
   Badge,
+  Banner,
   BlockStack,
   Box,
   Button,
@@ -22,7 +23,9 @@ import { authenticate } from "../shopify.server";
 import { useAppToast } from "../hooks/useAppToast";
 import { usePagination } from "../hooks/usePagination";
 import { TablePagination } from "../components/TablePagination";
+import { fetchMetaTemplates } from "../lib/templates.server";
 import {
+  configureAutomation,
   createAutomation,
   listAutomations,
   setAutomationStatus,
@@ -42,8 +45,18 @@ const RECIPES = [
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   const { session } = await authenticate.admin(request);
-  const { rows, metrics } = await listAutomations(session.shop);
-  return { rows, metrics };
+  const [{ rows, metrics }, templatesResult] = await Promise.all([
+    listAutomations(session.shop),
+    fetchMetaTemplates(session.shop).catch(() => ({ ok: false as const, error: "unreachable" })),
+  ]);
+  // Body-only approved templates the auto-sender can handle (no media/buttons).
+  const templates = templatesResult.ok
+    ? templatesResult.templates
+        .filter((t) => t.status === "approved")
+        .filter((t) => !t.buttonSpecs || t.buttonSpecs.length === 0)
+        .map((t) => ({ name: t.name, language: t.language }))
+    : [];
+  return { rows, metrics, templates };
 };
 
 export const action = async ({ request }: ActionFunctionArgs) => {
@@ -65,9 +78,25 @@ export const action = async ({ request }: ActionFunctionArgs) => {
     const name = String(form.get("name") ?? "").trim();
     const trigger = String(form.get("trigger") ?? "cart_abandoned");
     const category = String(form.get("category") ?? "custom");
+    const templateName = String(form.get("templateName") ?? "") || undefined;
+    const delayMinutes = Number(form.get("delayMinutes") ?? 60);
+    const language = String(form.get("language") ?? "en_US");
     if (!name) return { ok: false, error: "Give your automation a name." };
-    await createAutomation(shop, { name, trigger, category });
+    await createAutomation(shop, { name, trigger, category, templateName, delayMinutes, language });
     return { ok: true, created: true };
+  }
+
+  // Configure an existing automation's template + delay, and optionally activate.
+  if (intent === "configure") {
+    const id = String(form.get("id") ?? "");
+    const templateName = String(form.get("templateName") ?? "");
+    const delayMinutes = Number(form.get("delayMinutes") ?? 60);
+    const language = String(form.get("language") ?? "en_US");
+    const activate = String(form.get("activate") ?? "") === "true";
+    if (!id || !templateName) return { ok: false, error: "Pick a template." };
+    await configureAutomation(shop, id, { templateName, delayMinutes, language });
+    if (activate) await setAutomationStatus(shop, id, "active");
+    return { ok: true, configured: true };
   }
 
   return { ok: false, error: "Unknown action." };
@@ -82,13 +111,19 @@ function compact(n: number): string {
 }
 
 export default function AutomationsRoute() {
-  const { rows, metrics } = useLoaderData<typeof loader>();
+  const { rows, metrics, templates } = useLoaderData<typeof loader>();
   const toast = useAppToast();
   const [createOpen, setCreateOpen] = useState(false);
+  const [configuring, setConfiguring] = useState<AutomationRow | null>(null);
   const statusFetcher = useFetcher();
   const pager = usePagination(rows, 10);
 
   const toggle = (row: AutomationRow) => {
+    // A draft has no config yet — open the configure modal instead of toggling.
+    if (row.status === "draft") {
+      setConfiguring(row);
+      return;
+    }
     const next = row.status === "active" ? "paused" : "active";
     statusFetcher.submit({ intent: "set_status", id: row.id, status: next }, { method: "POST" });
   };
@@ -154,7 +189,7 @@ export default function AutomationsRoute() {
               ]}
             >
               {pager.pageItems.map((a, i) => (
-                <IndexTable.Row id={a.id} key={a.id} position={i}>
+                <IndexTable.Row id={a.id} key={a.id} position={i} onClick={() => setConfiguring(a)}>
                   <IndexTable.Cell>
                     <BlockStack gap="050">
                       <Text as="span" variant="bodyMd" fontWeight="semibold">{a.name}</Text>
@@ -183,14 +218,19 @@ export default function AutomationsRoute() {
                     </Text>
                   </IndexTable.Cell>
                   <IndexTable.Cell>
-                    <Button
-                      size="slim"
-                      pressed={a.status === "active"}
-                      disabled={a.status === "draft"}
-                      onClick={() => toggle(a)}
+                    {/* stop row onClick (which opens Configure) from also firing */}
+                    <div
+                      onClick={(e) => e.stopPropagation()}
+                      role="presentation"
                     >
-                      {a.status === "active" ? "On" : "Off"}
-                    </Button>
+                      <Button
+                        size="slim"
+                        pressed={a.status === "active"}
+                        onClick={() => toggle(a)}
+                      >
+                        {a.status === "draft" ? "Set up" : a.status === "active" ? "On" : "Off"}
+                      </Button>
+                    </div>
                   </IndexTable.Cell>
                 </IndexTable.Row>
               ))}
@@ -230,13 +270,132 @@ export default function AutomationsRoute() {
 
       <CreateAutomationModal
         open={createOpen}
+        templates={templates}
         onClose={() => setCreateOpen(false)}
         onCreated={() => {
           setCreateOpen(false);
           toast.success("Draft automation created.");
         }}
       />
+
+      <ConfigureAutomationModal
+        automation={configuring}
+        templates={templates}
+        onClose={() => setConfiguring(null)}
+        onDone={(activated) => {
+          setConfiguring(null);
+          toast.success(activated ? "Automation activated." : "Automation saved.");
+        }}
+      />
     </Page>
+  );
+}
+
+function ConfigureAutomationModal({
+  automation,
+  templates,
+  onClose,
+  onDone,
+}: {
+  automation: AutomationRow | null;
+  templates: { name: string; language: string }[];
+  onClose: () => void;
+  onDone: (activated: boolean) => void;
+}) {
+  const toast = useAppToast();
+  const fetcher = useFetcher<{ ok: boolean; error?: string; configured?: boolean }>();
+  const busy = fetcher.state !== "idle";
+  const [templateName, setTemplateName] = useState("");
+  const [delay, setDelay] = useState("60");
+
+  useEffect(() => {
+    if (automation) {
+      setTemplateName(templates[0]?.name ?? "");
+      setDelay("60");
+    }
+  }, [automation, templates]);
+
+  useEffect(() => {
+    if (fetcher.state === "idle" && fetcher.data) {
+      if (fetcher.data.configured) onDone(true);
+      else if (!fetcher.data.ok) toast.error(fetcher.data.error ?? "Couldn’t save.");
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fetcher.state, fetcher.data]);
+
+  const submit = (activate: boolean) => {
+    if (!automation) return;
+    const language = templates.find((t) => t.name === templateName)?.language ?? "en_US";
+    fetcher.submit(
+      {
+        intent: "configure",
+        id: automation.id,
+        templateName,
+        delayMinutes: delay,
+        language,
+        activate: String(activate),
+      },
+      { method: "POST" },
+    );
+  };
+
+  const noTemplates = templates.length === 0;
+
+  return (
+    <Modal
+      open={automation !== null}
+      onClose={onClose}
+      title={automation ? `Configure: ${automation.name}` : ""}
+      primaryAction={{
+        content: "Save & activate",
+        onAction: () => submit(true),
+        loading: busy,
+        disabled: noTemplates || !templateName,
+      }}
+      secondaryActions={[
+        { content: "Save as draft", onAction: () => submit(false), disabled: noTemplates || !templateName },
+      ]}
+    >
+      <Modal.Section>
+        <BlockStack gap="400">
+          <Text as="p" tone="subdued" variant="bodyMd">
+            Choose the approved template to send and how long to wait after the
+            trigger. Activating it lets it auto-fire.
+          </Text>
+          {noTemplates ? (
+            <Banner tone="critical">
+              <p>No approved templates found. Get one approved in Templates first.</p>
+            </Banner>
+          ) : (
+            <>
+              <Select
+                label="Template to send"
+                options={templates.map((t) => ({ label: t.name, value: t.name }))}
+                value={templateName}
+                onChange={setTemplateName}
+              />
+              <Select
+                label="Wait before sending"
+                options={[
+                  { label: "30 minutes", value: "30" },
+                  { label: "1 hour", value: "60" },
+                  { label: "3 hours", value: "180" },
+                  { label: "24 hours", value: "1440" },
+                ]}
+                value={delay}
+                onChange={setDelay}
+              />
+              <Banner tone="info">
+                <p>
+                  Fires only for opted-in-eligible checkouts with a phone, and stops
+                  automatically if the customer completes the order.
+                </p>
+              </Banner>
+            </>
+          )}
+        </BlockStack>
+      </Modal.Section>
+    </Modal>
   );
 }
 
@@ -298,10 +457,12 @@ function RecommendedCard({
 
 function CreateAutomationModal({
   open,
+  templates,
   onClose,
   onCreated,
 }: {
   open: boolean;
+  templates: { name: string; language: string }[];
   onClose: () => void;
   onCreated: () => void;
 }) {
@@ -309,11 +470,14 @@ function CreateAutomationModal({
   const fetcher = useFetcher<{ ok: boolean; error?: string; created?: boolean }>();
   const [name, setName] = useState("");
   const [trigger, setTrigger] = useState(RECIPES[0].trigger);
+  const [templateName, setTemplateName] = useState("");
+  const [delay, setDelay] = useState("60");
 
   useEffect(() => {
     if (fetcher.state === "idle" && fetcher.data) {
       if (fetcher.data.created) {
         setName("");
+        setTemplateName("");
         onCreated();
       } else if (!fetcher.data.ok) {
         toast.error(fetcher.data.error ?? "Couldn’t create automation.");
@@ -332,7 +496,11 @@ function CreateAutomationModal({
         loading: fetcher.state !== "idle",
         onAction: () => {
           const category = RECIPES.find((r) => r.trigger === trigger)?.category ?? "custom";
-          fetcher.submit({ intent: "create", name, trigger, category }, { method: "POST" });
+          const language = templates.find((t) => t.name === templateName)?.language ?? "en_US";
+          fetcher.submit(
+            { intent: "create", name, trigger, category, templateName, delayMinutes: delay, language },
+            { method: "POST" },
+          );
         },
       }}
       secondaryActions={[{ content: "Cancel", onAction: onClose }]}
@@ -340,8 +508,8 @@ function CreateAutomationModal({
       <Modal.Section>
         <BlockStack gap="300">
           <Text as="p" tone="subdued" variant="bodyMd">
-            Pick what triggers it and give it a name. It starts as a draft — you can
-            turn it on once the send engine is wired up.
+            Pick a trigger, name it, and (optionally) choose the template + delay.
+            It saves as a draft — activate it from the list to start auto-firing.
           </Text>
           <TextField
             label="Name"
@@ -356,6 +524,28 @@ function CreateAutomationModal({
             onChange={setTrigger}
             options={RECIPES.map((r) => ({ label: r.label, value: r.trigger }))}
           />
+          <Select
+            label="Template to send (optional)"
+            value={templateName}
+            onChange={setTemplateName}
+            options={[
+              { label: "— choose later —", value: "" },
+              ...templates.map((t) => ({ label: t.name, value: t.name })),
+            ]}
+          />
+          {templateName ? (
+            <Select
+              label="Wait before sending"
+              value={delay}
+              onChange={setDelay}
+              options={[
+                { label: "30 minutes", value: "30" },
+                { label: "1 hour", value: "60" },
+                { label: "3 hours", value: "180" },
+                { label: "24 hours", value: "1440" },
+              ]}
+            />
+          ) : null}
         </BlockStack>
       </Modal.Section>
     </Modal>

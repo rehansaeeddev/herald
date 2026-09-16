@@ -360,6 +360,40 @@ model Checkout {
   @@index([shop, status])
 }
 
+// ---------------------------------------------------------------------------
+// Scheduled jobs — the automation/campaign send queue. A poller picks due jobs
+// (status "pending", runAt <= now) and sends them. DB-backed for now; swap the
+// picker for Redis/BullMQ + a dedicated worker tier at scale (see memory).
+// ---------------------------------------------------------------------------
+model ScheduledJob {
+  id           String    @id @default(cuid())
+  shop         String
+  // "automation_send" | "campaign_send"
+  kind         String
+  automationId String?
+  campaignId   String?
+  // Recipient + message (for a single send).
+  waId         String?
+  contactName  String?
+  phone        String?
+  templateName String?
+  language     String    @default("en_US")
+  variables    Json? // string[]
+  runAt        DateTime
+  // "pending" | "sent" | "failed" | "cancelled"
+  status       String    @default("pending")
+  attempts     Int       @default(0)
+  lastError    String?   @db.Text
+  // Idempotency: skip an automation send if the cart already recovered, etc.
+  dedupeKey    String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@index([status, runAt])
+  @@index([shop])
+  @@unique([dedupeKey])
+}
+
 model ShopOrder {
   id                String    @id @default(cuid())
   shop              String

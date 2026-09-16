@@ -1,3 +1,4 @@
+import type { Prisma } from "@prisma/client";
 import db from "../db.server";
 
 /**
@@ -95,11 +96,24 @@ export async function setAutomationStatus(
   await db.automation.updateMany({ where: { shop, id }, data: { status } });
 }
 
-/** Create a draft automation from a trigger recipe. */
+/** Create a draft automation from a trigger recipe (with optional send config). */
 export async function createAutomation(
   shop: string,
-  input: { name: string; trigger: string; category?: string },
+  input: {
+    name: string;
+    trigger: string;
+    category?: string;
+    templateName?: string;
+    delayMinutes?: number;
+    language?: string;
+  },
 ) {
+  const config: Record<string, unknown> = {};
+  if (input.templateName) {
+    config.templateName = input.templateName;
+    config.delayMinutes = input.delayMinutes ?? 60;
+    config.language = input.language ?? "en_US";
+  }
   return db.automation.create({
     data: {
       shop,
@@ -107,6 +121,54 @@ export async function createAutomation(
       trigger: input.trigger,
       category: input.category ?? "custom",
       status: "draft",
+      config: config as Prisma.InputJsonValue,
     },
   });
+}
+
+/** Merge send config (template/delay/language) into an existing automation. */
+export async function configureAutomation(
+  shop: string,
+  id: string,
+  input: { templateName: string; delayMinutes: number; language?: string },
+) {
+  const existing = await db.automation.findFirst({ where: { shop, id } });
+  const config = { ...((existing?.config as Record<string, unknown>) ?? {}) };
+  config.templateName = input.templateName;
+  config.delayMinutes = input.delayMinutes;
+  config.language = input.language ?? "en_US";
+  await db.automation.updateMany({
+    where: { shop, id },
+    data: { config: config as Prisma.InputJsonValue },
+  });
+}
+
+export type RecoveryAutomation = {
+  id: string;
+  templateName: string;
+  delayMinutes: number;
+  language: string;
+};
+
+/**
+ * Active cart-abandonment automations that have a template configured — the
+ * ones eligible to auto-fire when a checkout is abandoned.
+ */
+export async function getActiveRecoveryAutomations(
+  shop: string,
+): Promise<RecoveryAutomation[]> {
+  const list = await db.automation.findMany({
+    where: { shop, status: "active", trigger: "cart_abandoned" },
+  });
+  return list
+    .map((a) => {
+      const cfg = (a.config ?? {}) as { templateName?: string; delayMinutes?: number; language?: string };
+      return {
+        id: a.id,
+        templateName: cfg.templateName ?? "",
+        delayMinutes: Number(cfg.delayMinutes ?? 60),
+        language: cfg.language ?? "en_US",
+      };
+    })
+    .filter((a) => a.templateName);
 }

@@ -1,5 +1,7 @@
 import db from "../db.server";
 import { normalizeWaId } from "./phone";
+import { getActiveRecoveryAutomations } from "./automations.server";
+import { cancelPendingJobs, enqueueJob } from "./scheduler.server";
 
 /**
  * Carts & orders: ingest Shopify checkout/order webhooks into our DB, and read
@@ -62,6 +64,7 @@ export async function upsertCheckoutFromWebhook(shop: string, payload: Json) {
   const checkoutId = String(payload?.id ?? payload?.token ?? "");
   if (!checkoutId) return;
   const phone = pickPhone(payload);
+  const completedAt = payload?.completed_at ? new Date(payload.completed_at) : null;
   await saveCheckout(shop, {
     checkoutId,
     customerName: pickName(payload),
@@ -71,8 +74,32 @@ export async function upsertCheckoutFromWebhook(shop: string, payload: Json) {
     totalCents: toCents(payload?.total_price),
     currency: payload?.currency ?? payload?.presentment_currency ?? null,
     abandonedAt: new Date(payload?.updated_at || payload?.created_at || Date.now()),
-    completedAt: payload?.completed_at ? new Date(payload.completed_at) : null,
+    completedAt,
   });
+
+  // Auto-fire: schedule recovery sends for a live, incomplete checkout with a
+  // phone. dedupeKey keeps repeated checkouts/update webhooks from double-
+  // enqueuing; completing the order cancels these (see below). Backfill does NOT
+  // go through this path, so syncing old carts never triggers sends.
+  if (!completedAt && phone) {
+    const waId = normalizeWaId(phone);
+    const autos = await getActiveRecoveryAutomations(shop);
+    for (const a of autos) {
+      await enqueueJob({
+        shop,
+        kind: "automation_send",
+        automationId: a.id,
+        waId,
+        contactName: pickName(payload),
+        phone,
+        templateName: a.templateName,
+        language: a.language,
+        variables: [],
+        runAt: new Date(Date.now() + a.delayMinutes * 60000),
+        dedupeKey: `auto:${checkoutId}:${a.id}`,
+      });
+    }
+  }
 }
 
 /** Upsert an order from orders/create, orders/paid or orders/updated. */
@@ -100,6 +127,11 @@ export async function upsertOrderFromWebhook(shop: string, payload: Json) {
     checkoutId,
     processedAt: payload?.processed_at ? new Date(payload.processed_at) : new Date(),
   });
+
+  // Stop-on-recovery: the cart converted, so cancel any pending recovery sends.
+  if (checkoutId) {
+    await cancelPendingJobs(shop, `auto:${checkoutId}:`);
+  }
 }
 /* eslint-enable @typescript-eslint/no-explicit-any */
 
