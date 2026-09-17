@@ -1,0 +1,7 @@
+/* Base layout only — Polaris web components (loaded by the shell) own the UI. */
+html,
+body,
+#root {
+    height: 100%;
+    margin: 0;
+}

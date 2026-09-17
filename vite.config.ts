@@ -1,58 +1,38 @@
-import { reactRouter } from "@react-router/dev/vite";
-import { defineConfig, type UserConfig } from "vite";
-import tsconfigPaths from "vite-tsconfig-paths";
+import { defineConfig, type Plugin } from 'vite';
+import react from '@vitejs/plugin-react';
+import { copyBuild } from './scripts/copy-build.mjs';
 
-// Related: https://github.com/remix-run/remix/issues/2835#issuecomment-1144102176
-// Replace the HOST env var with SHOPIFY_APP_URL so that it doesn't break the server.
-// The CLI will eventually stop passing in HOST, so we can remove this workaround
-// after the next major release.
-if (
-  process.env.HOST &&
-  (!process.env.SHOPIFY_APP_URL ||
-    process.env.SHOPIFY_APP_URL === process.env.HOST)
-) {
-  process.env.SHOPIFY_APP_URL = process.env.HOST;
-  delete process.env.HOST;
-}
-
-const host = new URL(process.env.SHOPIFY_APP_URL || "http://localhost")
-  .hostname;
-
-let hmrConfig;
-if (host === "localhost") {
-  hmrConfig = {
-    protocol: "ws",
-    host: "localhost",
-    port: 64999,
-    clientPort: 64999,
-  };
-} else {
-  hmrConfig = {
-    protocol: "wss",
-    host: host,
-    port: parseInt(process.env.FRONTEND_PORT!) || 8002,
-    clientPort: 443,
-  };
+/**
+ * Herald frontend (SPA). Builds to a local `dist` with a manifest, then copies it
+ * into the backend's public/frontend (the backend's embedded shell reads the
+ * manifest and injects the entry). `base: '/frontend/'` so every asset URL
+ * resolves under the static path Laravel serves the build from.
+ */
+function copyToBackend(): Plugin {
+    return {
+        name: 'herald-copy-to-backend',
+        async closeBundle() {
+            const { dest, sha } = await copyBuild();
+            this.info(`copied dist → ${dest} (sha ${sha})`);
+        },
+    };
 }
 
 export default defineConfig({
-  server: {
-    allowedHosts: [host],
-    cors: {
-      preflightContinue: true,
+    // Assets are served from /frontend (a static path). /app stays a pure Laravel
+    // route (shell, redirect, CSP, catch-all) — the two must never overlap, or a
+    // public/app directory would shadow the /app route.
+    base: '/frontend/',
+    plugins: [react(), copyToBackend()],
+    build: {
+        outDir: 'dist',
+        // Plain filename (not the default .vite/manifest.json) — some nginx configs
+        // deny dot-paths, and the backend reads it at public/frontend/manifest.json.
+        manifest: 'manifest.json',
+        emptyOutDir: true,
+        rollupOptions: {
+            // Entry must match EmbeddedAppController::ENTRY in the backend.
+            input: 'app/main.tsx',
+        },
     },
-    port: Number(process.env.PORT || 3000),
-    hmr: hmrConfig,
-    fs: {
-      // See https://vitejs.dev/config/server-options.html#server-fs-allow for more information
-      allow: ["app", "node_modules"],
-    },
-  },
-  plugins: [reactRouter(), tsconfigPaths()],
-  build: {
-    assetsInlineLimit: 0,
-  },
-  optimizeDeps: {
-    include: ["@shopify/app-bridge-react", "@shopify/polaris"],
-  },
-}) satisfies UserConfig;
+});
