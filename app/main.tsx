@@ -8,6 +8,7 @@ import { queryClient } from './lib/queryClient';
 import { AppLayout } from './layout/AppLayout';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import Dashboard from './pages/Dashboard';
+import Activity from './pages/Activity';
 import Connection from './pages/Connection';
 import Inbox from './pages/Inbox';
 import Contacts from './pages/Contacts';
@@ -33,6 +34,8 @@ const router = createBrowserRouter(
             element: <AppLayout />,
             children: [
                 { index: true, element: <Dashboard /> },
+                // Reached from the Dashboard's "View all" — not a sidebar nav item.
+                { path: 'activity', element: <Activity /> },
                 { path: 'connection', element: <Connection /> },
                 { path: 'inbox', element: <Inbox /> },
                 { path: 'contacts', element: <Contacts /> },
