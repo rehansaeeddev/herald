@@ -121,8 +121,10 @@ export default function ConnectionPage() {
                                 <s-icon type="info" />
                             </s-button>
                             <s-tooltip id="wa-connect-info">
-                                Meta opens a secure popup, you pick your business and WhatsApp number, and Herald
-                                receives the credentials and sets up the webhook automatically.
+                                Meta opens a secure popup — you stay signed in to Facebook. Pick your business and
+                                WhatsApp number (or create one), and Herald receives the credentials and sets up the
+                                webhook automatically. You're then ready to send order confirmations, shipping
+                                updates, and replies — the same one-click flow the big WhatsApp apps use.
                             </s-tooltip>
                         </s-stack>
                         <ConnectionStatusBadge connected={connected} />
