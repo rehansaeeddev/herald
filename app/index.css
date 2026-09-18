@@ -5,3 +5,8 @@ body,
     height: 100%;
     margin: 0;
 }
+
+/* Shared <dialog> modal backdrop (app/components/Modal.tsx). */
+dialog::backdrop {
+    background: rgba(0, 0, 0, 0.4);
+}
