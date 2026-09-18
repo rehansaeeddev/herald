@@ -4,6 +4,63 @@ The **frontend** for **Herald**, a Shopify embedded app for WhatsApp
 (inbox, carts & orders, automations, campaigns). This is a client-rendered
 single-page app; all data comes from the Laravel backend's `/api/herald/*`.
 
+## Look at it
+
+Two ways to see the frontend. All commands run from the **`Herald fullstack`**
+folder that holds both repos.
+
+### Quick — local harness (no admin, no tunnel)
+
+Renders a page with **mock data** so you see layout and components without the
+Shopify admin. It stubs App Bridge and mocks the `/api/herald/*` API, so it does
+**not** show the admin sidebar nav, real shop data, or the session-token'd API —
+use the admin route for those.
+
+```bash
+cd Herald && npm run build && cd "../herald backend laravel" && php artisan serve --port=8000
+```
+
+Then open, changing the hash to pick the page:
+
+```
+http://localhost:8000/frontend/__harness.html#/            (Dashboard)
+http://localhost:8000/frontend/__harness.html#/inbox
+http://localhost:8000/frontend/__harness.html#/connection
+http://localhost:8000/frontend/__harness.html#/templates
+http://localhost:8000/frontend/__harness.html#/segments
+http://localhost:8000/frontend/__harness.html#/activity
+```
+
+### Real — Shopify admin (the actual embedded app)
+
+The full thing: App Bridge, the sidebar nav, real shop data, session tokens.
+
+```bash
+cd Herald && npm run build && cd "../herald backend laravel" && php artisan serve --port=8000
+```
+
+In a second terminal, start the tunnel (its domain is already `APP_URL` in the
+backend `.env` and `application_url` in `shopify.app.toml`, so no reconfig):
+
+```bash
+ngrok http 8000 --url=https://liquid-salad-idealness.ngrok-free.dev
+```
+
+Then open the app in the admin (store `oveelab`):
+
+```
+https://admin.shopify.com/store/oveelab/apps/5fe819b2ab5d72c8133e106bfb079c57
+```
+
+### Watch mode (iterate on the UI)
+
+Rebuilds into the backend's `public/frontend` on every change — refresh the admin
+tab (or the harness) to see it. Leave Laravel running from above.
+
+```bash
+cd Herald && npm run dev:serve
+```
+
 ## One repo per side (locked)
 
 - **`Herald`** (this repo) = **frontend only** — the React SPA source. No
