@@ -40,6 +40,54 @@ export function useTemplates() {
     });
 }
 
+/** One template, for the editor. */
+export function useTemplate(id: string) {
+    return useQuery({
+        queryKey: ['template', id],
+        queryFn: () => api.get<{ template: ApiTemplate }>(`/templates/${id}`),
+    });
+}
+
+export interface TemplatePayload {
+    name: string;
+    category: string;
+    language: string;
+    body: string;
+    footer?: string;
+    buttons: Array<{ type: string; text: string; value?: string }>;
+    values: Record<string, string>;
+}
+
+export function useUpdateTemplate(id: string) {
+    const queryClient = useQueryClient();
+    return useMutation({
+        mutationFn: (payload: TemplatePayload) => api.put<{ template: ApiTemplate }>(`/templates/${id}`, payload),
+        onSuccess: () => {
+            queryClient.invalidateQueries({ queryKey: ['templates'] });
+            queryClient.invalidateQueries({ queryKey: ['template', id] });
+        },
+    });
+}
+
+export function useSubmitTemplate(id: string) {
+    const queryClient = useQueryClient();
+    return useMutation({
+        mutationFn: (payload: TemplatePayload) => api.post<{ template: ApiTemplate }>(`/templates/${id}/submit`, payload),
+        onSuccess: () => {
+            queryClient.invalidateQueries({ queryKey: ['templates'] });
+            queryClient.invalidateQueries({ queryKey: ['template', id] });
+        },
+    });
+}
+
+/** Test-send: body is a {var: value} map; buttons a {index: value} map. */
+export function useTestSend(id: string) {
+    return useMutation({
+        mutationFn: (input: { to: string; body: Record<string, string>; buttons: Record<string, string> }) =>
+            api.post<{ wamid: string }>(`/templates/${id}/test-send`, input),
+    });
+}
+
 /** Connection status, to tell "not connected" apart from "connected, no templates".
  *  Shares the ['connection'] cache with the Connection page. */
 export function useConnectionStatus() {

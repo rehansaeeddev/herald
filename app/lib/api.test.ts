@@ -93,6 +93,16 @@ describe('ApiError parsing — both 422 shapes + non-JSON', () => {
         expect(err.fieldErrors).toBeUndefined();
     });
 
+    it('exposes the full parsed body on a domain error (e.g. warnings)', async () => {
+        const warnings = [{ code: 'template_in_use', used_by: { automations: ['A'], campaigns: [] } }];
+        vi.stubGlobal('fetch', vi.fn().mockResolvedValue(res(409, { code: 'template_delete_confirm', message: 'Confirm', warnings })));
+
+        const err = await rejects(api.del('/templates/1'));
+
+        expect(err.code).toBe('template_delete_confirm');
+        expect((err.body as { warnings?: unknown }).warnings).toEqual(warnings);
+    });
+
     it('falls back to a generic ApiError for a non-JSON (HTML) body', async () => {
         const html = new Response('<html>502 Bad Gateway</html>', { status: 502, headers: { 'Content-Type': 'text/html' } });
         vi.stubGlobal('fetch', vi.fn().mockResolvedValue(html));

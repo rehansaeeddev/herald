@@ -17,6 +17,7 @@ import Automations from './pages/Automations';
 import Campaigns from './pages/Campaigns';
 import Segments from './pages/Segments';
 import Templates from './pages/Templates';
+import TemplateEditor from './pages/TemplateEditor';
 import Settings from './pages/Settings';
 import Wizard from './pages/Wizard';
 import NotFound from './pages/NotFound';
@@ -44,6 +45,7 @@ const router = createBrowserRouter(
                 { path: 'campaigns', element: <Campaigns /> },
                 { path: 'segments', element: <Segments /> },
                 { path: 'templates', element: <Templates /> },
+                { path: 'templates/:id', element: <TemplateEditor /> },
                 { path: 'settings', element: <Settings /> },
                 { path: 'wizard', element: <Wizard /> },
                 { path: '*', element: <NotFound /> },

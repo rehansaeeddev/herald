@@ -21,6 +21,8 @@ export interface ApiErrorInit {
     field?: string;
     fieldErrors?: Record<string, string[]>;
     retryAfter?: number;
+    /** The parsed JSON error body, for callers that need extra fields (e.g. `warnings`). */
+    body?: unknown;
 }
 
 /**
@@ -34,6 +36,7 @@ export class ApiError extends Error {
     readonly field?: string;
     readonly fieldErrors?: Record<string, string[]>;
     readonly retryAfter?: number;
+    readonly body?: unknown;
 
     constructor(init: ApiErrorInit) {
         super(init.message);
@@ -43,6 +46,7 @@ export class ApiError extends Error {
         this.field = init.field;
         this.fieldErrors = init.fieldErrors;
         this.retryAfter = init.retryAfter;
+        this.body = init.body;
     }
 
     /** The connection needs re-authorising (code reauth_required, a 409). */
@@ -201,7 +205,7 @@ async function toApiError(response: Response): Promise<ApiError> {
             });
         }
 
-        // Domain error: { code, message, field?, retry_after? }
+        // Domain error: { code, message, field?, retry_after?, … }
         if (typeof record.code === 'string') {
             return new ApiError({
                 status,
@@ -209,6 +213,7 @@ async function toApiError(response: Response): Promise<ApiError> {
                 message: typeof record.message === 'string' ? record.message : record.code,
                 field: typeof record.field === 'string' ? record.field : undefined,
                 retryAfter: typeof record.retry_after === 'number' ? record.retry_after : undefined,
+                body: record,
             });
         }
 

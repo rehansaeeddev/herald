@@ -1,4 +1,4 @@
-import { extractVariables } from './constants';
+import { MAX_BUTTONS, extractVariables, type TemplateButton } from './constants';
 
 /** The fields the create modal and the editor share (the editor adds header/footer/buttons). */
 export interface CoreFields {
@@ -46,4 +46,48 @@ export function validateCore(fields: CoreFields): CoreErrors {
 /** True when the body has at least one {{variable}} — those need example values before submit. */
 export function bodyHasVariables(body: string): boolean {
     return extractVariables(body).length > 0;
+}
+
+// ---- editor (core + footer/buttons/examples) -------------------------------
+
+export interface FullFields extends CoreFields {
+    footer: string;
+    buttons: TemplateButton[];
+    values: Record<string, string>;
+}
+
+export interface FullErrors extends CoreErrors {
+    footer?: string;
+    buttons?: string;
+    examples?: string;
+}
+
+/** The rest of Meta's rules the editor enforces up front, so a merchant never
+ *  learns them from a rejection: footer ≤60, button text ≤25, button count, and
+ *  an example value for every variable. */
+export function validateFull(fields: FullFields): FullErrors {
+    const errors: FullErrors = { ...validateCore(fields) };
+
+    if (fields.footer.length > 60) {
+        errors.footer = `Footer is too long (${fields.footer.length}/60 characters).`;
+    }
+
+    if (fields.buttons.length > MAX_BUTTONS) {
+        errors.buttons = `Too many buttons (max ${MAX_BUTTONS}).`;
+    } else if (fields.buttons.some((button) => button.text.trim().length > 25)) {
+        errors.buttons = 'Button text must be 25 characters or fewer.';
+    } else if (fields.buttons.some((button) => button.text.trim().length === 0)) {
+        errors.buttons = 'Every button needs text.';
+    }
+
+    const missing = extractVariables(fields.body).filter((variable) => !(fields.values[variable] ?? '').trim());
+    if (missing.length) {
+        errors.examples = `Add an example value for: ${missing.join(', ')}.`;
+    }
+
+    return errors;
+}
+
+export function hasErrors(errors: FullErrors): boolean {
+    return Boolean(errors.name || errors.body || errors.footer || errors.buttons || errors.examples);
 }
