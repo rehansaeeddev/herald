@@ -140,7 +140,7 @@ async function doFetch(path: string, options: ApiRequestOptions): Promise<Respon
         return await fetch(url, {
             method: options.method ?? 'GET',
             headers: buildHeaders(options),
-            body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+            body: encodeBody(options.body),
             signal,
         });
     } catch (error) {
@@ -280,10 +280,18 @@ function combineSignals(caller: AbortSignal | undefined, timeout: AbortSignal): 
 
 function buildHeaders(options: ApiRequestOptions): Record<string, string> {
     const headers: Record<string, string> = { Accept: 'application/json', ...options.headers };
-    if (options.body !== undefined) {
+    // FormData sets its own multipart Content-Type (with the boundary); leave it.
+    if (options.body !== undefined && !(options.body instanceof FormData)) {
         headers['Content-Type'] = 'application/json';
     }
     return headers;
+}
+
+/** FormData goes through untouched; everything else is JSON-encoded. */
+function encodeBody(body: unknown): BodyInit | undefined {
+    if (body === undefined) return undefined;
+    if (body instanceof FormData) return body;
+    return JSON.stringify(body);
 }
 
 function buildQuery(params?: ApiRequestOptions['params']): string {

@@ -145,10 +145,11 @@ export interface ReplyPayload {
     client_message_id: string;
 }
 
-/** Send a reply; the caller manages the optimistic bubble + retry. */
+/** Send a reply (text/template as JSON, media as FormData); the caller manages
+ * the optimistic bubble + retry. */
 export function useReply() {
     return useMutation({
-        mutationFn: (vars: { id: string; payload: ReplyPayload }) =>
+        mutationFn: (vars: { id: string; payload: ReplyPayload | FormData }) =>
             api.post(`/conversations/${vars.id}/messages`, vars.payload),
     });
 }
@@ -171,6 +172,24 @@ export interface ApiTemplate {
     sample_values: Record<string, string>;
     send_spec: TemplateSendSpec;
     can_send: boolean;
+}
+
+export interface CustomerHit {
+    id: string;
+    name: string;
+    phone: string;
+    orders_count: number;
+}
+
+/** Shopify customer search for the New-conversation modal (>= 3 chars). */
+export function useCustomerSearch(query: string) {
+    return useQuery({
+        queryKey: ['customer-search', query],
+        enabled: query.length >= 3,
+        queryFn: ({ signal }) =>
+            api.get<{ customers: CustomerHit[]; error?: string }>('/customers/search', { params: { q: query }, signal }),
+        staleTime: 30_000,
+    });
 }
 
 /** Approved templates only, for the composer's picker. */

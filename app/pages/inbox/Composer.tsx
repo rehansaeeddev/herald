@@ -14,15 +14,24 @@ export function Composer({
     windowExpiresAt,
     sending,
     onSendText,
+    onSendMedia,
     templateModalId,
 }: {
     windowOpen: boolean;
     windowExpiresAt: string | null;
     sending: boolean;
     onSendText: (body: string) => void;
+    onSendMedia: (file: File) => void;
     templateModalId: string;
 }) {
     const textRef = useRef<HTMLTextAreaElement>(null);
+    const fileRef = useRef<HTMLInputElement>(null);
+
+    function onPickFile(event: React.ChangeEvent<HTMLInputElement>) {
+        const file = event.target.files?.[0];
+        if (file) onSendMedia(file);
+        event.target.value = ''; // allow re-picking the same file
+    }
 
     const hint = windowOpen
         ? `${windowLabel(windowExpiresAt) ?? 'Some time'} left in the customer-service window · free-form replies allowed.`
@@ -56,9 +65,16 @@ export function Composer({
                     <s-button variant="tertiary" command="show" commandFor={templateModalId}>
                         Templates
                     </s-button>
-                    <s-button variant="tertiary" disabled>
+                    <s-button variant="tertiary" onClick={() => fileRef.current?.click()} disabled={!windowOpen || undefined}>
                         Attach
                     </s-button>
+                    <input
+                        ref={fileRef}
+                        type="file"
+                        accept="image/*,application/pdf"
+                        style={{ display: 'none' }}
+                        onChange={onPickFile}
+                    />
                 </div>
 
                 <div style={{ display: 'flex', gap: 8, alignItems: 'flex-end' }}>

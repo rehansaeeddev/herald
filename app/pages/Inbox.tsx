@@ -1,7 +1,9 @@
+import { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 
 import { ConversationList } from './inbox/ConversationList';
 import { ContextPanel } from './inbox/ContextPanel';
+import { NewConversationModal } from './inbox/NewConversationModal';
 import { Thread } from './inbox/Thread';
 
 /**
@@ -13,6 +15,7 @@ export default function Inbox() {
     const [searchParams, setSearchParams] = useSearchParams();
     const navigate = useNavigate();
     const activeId = searchParams.get('c');
+    const [newOpen, setNewOpen] = useState(false);
 
     function selectConversation(id: string) {
         setSearchParams(
@@ -27,6 +30,9 @@ export default function Inbox() {
 
     return (
         <s-page heading="Inbox">
+            <s-button slot="primaryAction" onClick={() => setNewOpen(true)}>
+                New conversation
+            </s-button>
             <s-button slot="secondary-actions" onClick={() => navigate('/campaigns')}>
                 Broadcast message
             </s-button>
@@ -48,6 +54,15 @@ export default function Inbox() {
                     </div>
                 ) : null}
             </div>
+
+            <NewConversationModal
+                open={newOpen}
+                onClose={() => setNewOpen(false)}
+                onStarted={(id) => {
+                    setNewOpen(false);
+                    selectConversation(id);
+                }}
+            />
         </s-page>
     );
 }

@@ -24,12 +24,12 @@ import {
 
 interface PendingMessage {
     key: string;
-    type: 'text' | 'template';
+    type: 'text' | 'template' | 'media';
     body: string | null;
     templateName: string | null;
     status: 'sending' | 'failed';
     error?: string;
-    payload: ReplyPayload;
+    payload: ReplyPayload | FormData;
 }
 
 export function Thread({ conversationId }: { conversationId: string | null }) {
@@ -125,6 +125,15 @@ export function Thread({ conversationId }: { conversationId: string | null }) {
             status: 'sending',
             payload: { type: 'template', template: template.name, language: template.language, components, client_message_id: key },
         });
+    }
+
+    function sendMedia(file: File) {
+        const key = newIdempotencyKey();
+        const form = new FormData();
+        form.append('type', 'media');
+        form.append('file', file);
+        form.append('client_message_id', key);
+        send({ key, type: 'media', body: file.name, templateName: null, status: 'sending', payload: form });
     }
 
     if (conversationId === null) {
@@ -227,6 +236,7 @@ export function Thread({ conversationId }: { conversationId: string | null }) {
                 windowExpiresAt={conversation.window_expires_at}
                 sending={reply.isPending}
                 onSendText={sendText}
+                onSendMedia={sendMedia}
                 templateModalId={templateModalId}
             />
             <TemplatePicker modalId={templateModalId} customerName={conversation.contact?.name} onSend={sendTemplate} />
