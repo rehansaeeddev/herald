@@ -1,0 +1,129 @@
+/**
+ * Inbox data layer — types matching the backend resources, and TanStack hooks
+ * over the item-37 API wrapper.
+ *
+ * Polling is visibility-gated: `refetchInterval` timers pause when the tab is
+ * hidden (queryClient sets `refetchIntervalInBackground: false`), so a merchant
+ * who leaves this tab open all day isn't hammering session tokens. The list
+ * polls slower than the open thread.
+ */
+import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+
+import { api } from '../../lib/api';
+
+export interface ApiContact {
+    id: string;
+    wa_id: string;
+    name: string | null;
+    phone: string | null;
+    email: string | null;
+    consent_status: string;
+    opt_in: boolean;
+    opt_in_source: string | null;
+    opt_in_at: string | null;
+    shopify_customer_id: string | null;
+    orders_count: number;
+    total_spend_cents: number;
+    tags: string[];
+    last_message_at: string | null;
+}
+
+export interface ApiConversation {
+    id: string;
+    status: string;
+    unread: boolean;
+    window_open: boolean;
+    window_expires_at: string | null;
+    last_message_preview: string | null;
+    last_message_at: string | null;
+    tags: string[];
+    contact?: ApiContact;
+}
+
+export interface ApiMessage {
+    id: string;
+    direction: 'inbound' | 'outbound' | string;
+    from_bot: boolean;
+    type: string;
+    body: string | null;
+    template_name: string | null;
+    media_id: string | null;
+    media_type: string | null;
+    media_mime: string | null;
+    status: string;
+    error_reason: string | null;
+    wa_message_id: string | null;
+    sent_at: string | null;
+    created_at: string | null;
+}
+
+interface Cursor {
+    meta?: { next_cursor?: string | null };
+}
+interface ListPage extends Cursor {
+    data: ApiConversation[];
+}
+interface ThreadPage extends Cursor {
+    data: ApiMessage[];
+    conversation: ApiConversation;
+}
+
+const LIST_POLL_MS = 30_000;
+const THREAD_POLL_MS = 10_000;
+
+export interface ListFilters {
+    /** Only sent when >= 3 chars (the server also enforces the minimum). */
+    search?: string;
+    unread?: true;
+}
+
+export function useConversations(filters: ListFilters) {
+    return useInfiniteQuery({
+        queryKey: ['conversations', filters],
+        queryFn: ({ pageParam, signal }) =>
+            api.get<ListPage>('/conversations', {
+                params: { search: filters.search, unread: filters.unread, cursor: pageParam, per_page: 30 },
+                signal,
+            }),
+        initialPageParam: undefined as string | undefined,
+        getNextPageParam: (last) => last.meta?.next_cursor ?? undefined,
+        refetchInterval: LIST_POLL_MS,
+    });
+}
+
+export function useThread(conversationId: string | null) {
+    return useInfiniteQuery({
+        queryKey: ['thread', conversationId],
+        enabled: conversationId !== null,
+        queryFn: ({ pageParam, signal }) =>
+            api.get<ThreadPage>(`/conversations/${conversationId}`, {
+                params: { cursor: pageParam, per_page: 50 },
+                signal,
+            }),
+        initialPageParam: undefined as string | undefined,
+        // Messages come newest-first; the next cursor walks OLDER.
+        getNextPageParam: (last) => last.meta?.next_cursor ?? undefined,
+        refetchInterval: THREAD_POLL_MS,
+    });
+}
+
+export function useResolve() {
+    const queryClient = useQueryClient();
+    return useMutation({
+        mutationFn: (id: string) => api.post(`/conversations/${id}/resolve`),
+        onSuccess: () => queryClient.invalidateQueries({ queryKey: ['conversations'] }),
+    });
+}
+
+export function useMarkRead() {
+    const queryClient = useQueryClient();
+    return useMutation({
+        mutationFn: (id: string) => api.post(`/conversations/${id}/read`),
+        onSuccess: () => queryClient.invalidateQueries({ queryKey: ['conversations'] }),
+    });
+}
+
+/** contact.name ?? wa_id — the row/thread display name. */
+export function displayName(contact?: ApiContact): string {
+    return contact?.name || contact?.wa_id || 'Unknown';
+}

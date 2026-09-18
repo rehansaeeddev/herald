@@ -229,10 +229,10 @@ describe('timeout + caller abort', () => {
 });
 
 describe('paginate — cursor loop guard + cap', () => {
-    it('stops when a cursor repeats', async () => {
+    it('stops when a cursor repeats (Laravel meta.next_cursor shape)', async () => {
         const fetchMock = vi.fn()
-            .mockResolvedValueOnce(res(200, { data: [1, 2], next_cursor: 'c1' }))
-            .mockResolvedValueOnce(res(200, { data: [3], next_cursor: 'c1' }));
+            .mockResolvedValueOnce(res(200, { data: [1, 2], meta: { next_cursor: 'c1' } }))
+            .mockResolvedValueOnce(res(200, { data: [3], meta: { next_cursor: 'c1' } }));
         vi.stubGlobal('fetch', fetchMock);
 
         const items = await paginate<number>('/contacts');

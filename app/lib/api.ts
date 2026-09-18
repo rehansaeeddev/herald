@@ -324,7 +324,10 @@ export function newIdempotencyKey(): string {
 
 export interface CursorPage<T> {
     data: T[];
+    // Laravel resource collections put the cursor under `meta`; some plain
+    // endpoints put it at the top level. Read either.
     next_cursor?: string | null;
+    meta?: { next_cursor?: string | null };
 }
 
 /**
@@ -354,7 +357,7 @@ export async function paginate<T>(
             items.push(...result.data);
         }
 
-        const next = result.next_cursor ?? undefined;
+        const next = (result.meta?.next_cursor ?? result.next_cursor) ?? undefined;
         if (!next || seen.has(next)) {
             break;
         }

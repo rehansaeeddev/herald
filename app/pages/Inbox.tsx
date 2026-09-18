@@ -1,9 +1,47 @@
+import { useNavigate, useSearchParams } from 'react-router';
+
+import { ConversationList } from './inbox/ConversationList';
+import { Thread } from './inbox/Thread';
+
+/**
+ * Inbox — the three-pane WhatsApp shell (conversation list | thread | customer
+ * context). The active conversation is the `?c=` query param, like the original.
+ * The composer and the customer-context panel land in the next commit.
+ */
 export default function Inbox() {
+    const [searchParams, setSearchParams] = useSearchParams();
+    const navigate = useNavigate();
+    const activeId = searchParams.get('c');
+
+    function selectConversation(id: string) {
+        setSearchParams(
+            (prev) => {
+                const next = new URLSearchParams(prev);
+                next.set('c', id);
+                return next;
+            },
+            { replace: true },
+        );
+    }
+
     return (
         <s-page heading="Inbox">
-            <s-section>
-                <s-paragraph>Inbox — port in progress (Phase 4).</s-paragraph>
-            </s-section>
+            <s-button slot="secondary-actions" onClick={() => navigate('/campaigns')}>
+                Broadcast message
+            </s-button>
+
+            <s-paragraph color="subdued">
+                WhatsApp conversations with your customers. Free-form replies allowed inside the 24-hour service window.
+            </s-paragraph>
+
+            <div style={{ display: 'flex', gap: 16, height: 'calc(100dvh - 210px)', minHeight: 480 }}>
+                <div style={{ flex: '0 0 340px', maxWidth: 340, minWidth: 0, display: 'flex' }}>
+                    <ConversationList activeId={activeId} onSelect={selectConversation} />
+                </div>
+                <div style={{ flex: 1, minWidth: 0, display: 'flex' }}>
+                    <Thread conversationId={activeId} />
+                </div>
+            </div>
         </s-page>
     );
 }
