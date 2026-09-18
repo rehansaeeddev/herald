@@ -102,6 +102,29 @@ text/paragraphs only.
 </s-modal>
 ```
 
+## Modals, inputs & slots (learned in the Inbox port)
+
+- **`s-modal` has no `show()` / `hide()` / `open` attribute.** It opens/closes
+  ONLY via the invoker command API, and the command fires reliably **only from a
+  real `<s-button command="show|hide" commandfor="id">`** — a native `<button>`,
+  or an `s-button` slotted into *another* component's shadow (e.g. the `s-page`
+  header), will NOT fire it. To close programmatically, click a hidden
+  `<s-button command="hide" commandfor="id" hidden>` via a ref.
+- **A modal triggered from the `s-page` header** (a primary action) can't drive
+  an `s-modal` this way — use a **plain controlled overlay** (`position:fixed`
+  backdrop + a state flag) instead. See `NewConversationModal`.
+- **`s-modal` action slots are camelCase**: `primaryAction`, `secondaryActions`
+  (from the shadow DOM — NOT kebab).
+- **`s-page` slots**: `heading` attr; back link → `breadcrumb-actions` slot;
+  **primary action → `primaryAction` (camelCase)**; secondary → `secondary-actions`.
+  (Mixed casing — trust the element's shadow `<slot name>`.)
+- **Controlled `s-text-field`** doesn't map to React `onChange`. Drive it
+  imperatively: attach a native `input` listener and read `.value`, push external
+  values back onto the element. Reusable wrapper: `app/components/TextInput.tsx`.
+  For a multiline composer, a plain styled `<textarea>` is simpler and reliable.
+- **`s-text-field` help text** is the `details` attribute; hide the label with
+  `labelAccessibilityVisibility="exclusive"`.
+
 ## React ⇄ custom-element notes
 
 - Pass web-component props in **camelCase** (`borderRadius`, `accessibilityLabel`,
