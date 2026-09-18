@@ -10,6 +10,7 @@ import {
     BUTTON_TYPE_LABEL,
     BUTTON_VALUE_FIELD,
     CATEGORY_OPTIONS,
+    HEADER_FORMAT_LABEL,
     INSERT_VARS,
     LANGUAGE_OPTIONS,
     MAX_BUTTONS,
@@ -199,9 +200,11 @@ function EditorForm({ id, template }: { id: string; template: ApiTemplate }) {
             <s-button slot="primaryAction" onClick={onSubmit} loading={submit.isPending || undefined}>
                 Submit for review
             </s-button>
-            <s-button slot="secondary-actions" onClick={onSaveDraft} loading={update.isPending || undefined}>
-                Save draft
-            </s-button>
+            {template.is_draft ? (
+                <s-button slot="secondary-actions" onClick={onSaveDraft} loading={update.isPending || undefined}>
+                    Save draft
+                </s-button>
+            ) : null}
             <s-button slot="secondary-actions" tone="critical" onClick={openDelete}>
                 Delete
             </s-button>
@@ -250,6 +253,21 @@ function EditorForm({ id, template }: { id: string; template: ApiTemplate }) {
                             </s-grid>
                         </s-stack>
                     </s-section>
+
+                    {template.header && template.header.format !== 'NONE' ? (
+                        <s-section heading="Header">
+                            <s-stack direction="block" gap="small-300">
+                                {template.header.format === 'TEXT' ? (
+                                    <s-text>{template.header.text}</s-text>
+                                ) : (
+                                    <s-text>{HEADER_FORMAT_LABEL[template.header.format] ?? template.header.format} header</s-text>
+                                )}
+                                <s-text color="subdued">
+                                    Headers are managed in WhatsApp Manager — this template keeps its header when you save or resubmit here.
+                                </s-text>
+                            </s-stack>
+                        </s-section>
+                    ) : null}
 
                     <s-section heading="Message">
                         <s-stack direction="block" gap="small">

@@ -92,6 +92,14 @@ export const MAX_BUTTONS = 10;
 
 export const PREVIEW_STORE_NAME = 'Your store';
 
+/** Read-only header display labels (authoring headers is a backend roadmap item). */
+export const HEADER_FORMAT_LABEL: Record<string, string> = {
+    TEXT: 'Text',
+    IMAGE: 'Image',
+    VIDEO: 'Video',
+    DOCUMENT: 'Document',
+};
+
 /** Status → the banner shown at the top of the editor. */
 export const STATUS_BANNER: Record<TemplateStatus, { tone: 'success' | 'attention' | 'critical' | 'info'; body: string }> = {
     approved: { tone: 'success', body: 'This template is approved. Automations and campaigns can send it.' },
