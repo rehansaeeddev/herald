@@ -5,21 +5,17 @@ import { SessionNotices } from '../components/SessionNotices';
 
 /**
  * The persistent app frame. Renders the Shopify admin sidebar via App Bridge's
- * <ui-nav-menu> web component, then the active page in <Outlet>. Order matches
- * the original app; the Setup Wizard is intentionally absent — it's reached from
- * the Dashboard, not the nav.
+ * <ui-nav-menu> web component, then the active page in <Outlet>.
+ *
+ * The nav grows one link per page as pages are ported — a link is never shown
+ * for an unbuilt page (an empty page fails App Store review). The first item is
+ * the App-Bridge-required `rel="home"` app-root link (Dashboard, /app); every
+ * other entry is a page that has actually been ported. Setup Wizard stays off
+ * the nav — it's reached from the Dashboard.
  */
 const NAV_ITEMS: { to: string; label: string; home?: boolean }[] = [
     { to: '/app', label: 'Dashboard', home: true },
     { to: '/app/connection', label: 'Connection' },
-    { to: '/app/inbox', label: 'Inbox' },
-    { to: '/app/contacts', label: 'Contacts' },
-    { to: '/app/carts', label: 'Carts & orders' },
-    { to: '/app/automations', label: 'Automations' },
-    { to: '/app/campaigns', label: 'Campaigns' },
-    { to: '/app/segments', label: 'Segments' },
-    { to: '/app/templates', label: 'Templates' },
-    { to: '/app/settings', label: 'Settings' },
 ];
 
 export function AppLayout() {
