@@ -7,7 +7,7 @@
  * who leaves this tab open all day isn't hammering session tokens. The list
  * polls slower than the open thread.
  */
-import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { api } from '../../lib/api';
 
@@ -43,6 +43,7 @@ export interface ApiConversation {
 
 export interface ApiMessage {
     id: string;
+    client_message_id: string | null;
     direction: 'inbound' | 'outbound' | string;
     from_bot: boolean;
     type: string;
@@ -132,6 +133,53 @@ export function useOptIn() {
         mutationFn: (vars: { id: string; optIn: boolean }) =>
             api.post(`/conversations/${vars.id}/opt-in`, { opt_in: vars.optIn }),
         onSuccess: (_result, vars) => queryClient.invalidateQueries({ queryKey: ['thread', vars.id] }),
+    });
+}
+
+export interface ReplyPayload {
+    type: 'text' | 'template';
+    body?: string;
+    template?: string;
+    language?: string;
+    components?: unknown[];
+    client_message_id: string;
+}
+
+/** Send a reply; the caller manages the optimistic bubble + retry. */
+export function useReply() {
+    return useMutation({
+        mutationFn: (vars: { id: string; payload: ReplyPayload }) =>
+            api.post(`/conversations/${vars.id}/messages`, vars.payload),
+    });
+}
+
+export interface TemplateSendSpec {
+    header_format: string;
+    header_has_var: boolean;
+    body_vars: string[];
+    buttons: { index: number; sub_type: string; needs_param: 'coupon' | 'url_suffix' | null }[];
+}
+
+export interface ApiTemplate {
+    id: string;
+    name: string;
+    category: string;
+    language: string;
+    status: string;
+    body: string;
+    variables: string[];
+    sample_values: Record<string, string>;
+    send_spec: TemplateSendSpec;
+    can_send: boolean;
+}
+
+/** Approved templates only, for the composer's picker. */
+export function useApprovedTemplates() {
+    return useQuery({
+        queryKey: ['templates', 'approved'],
+        queryFn: () => api.get<{ data: ApiTemplate[] }>('/templates', { params: { per_page: 100 } }),
+        select: (response) => response.data.filter((template) => template.can_send),
+        staleTime: 60_000,
     });
 }
 

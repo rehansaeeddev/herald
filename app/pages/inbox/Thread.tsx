@@ -1,23 +1,60 @@
-import { useEffect, useLayoutEffect, useRef, type UIEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type UIEvent } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 
+import { ApiError, newIdempotencyKey } from '../../lib/api';
+import { toastError } from '../../lib/toast';
 import { Avatar } from '../../components/Avatar';
 import { Dot } from '../../components/Dot';
 import { MessageTicks } from '../../components/MessageTicks';
+import { Composer } from './Composer';
 import { MediaImage } from './MediaImage';
+import { TemplatePicker } from './TemplatePicker';
 import { formatTime } from './format';
 import { PANE_HEADER_STYLE, PANE_STYLE, SCROLL_STYLE } from './styles';
-import { displayName, useMarkRead, useResolve, useThread, type ApiConversation, type ApiMessage } from './api';
+import {
+    displayName,
+    useMarkRead,
+    useReply,
+    useResolve,
+    useThread,
+    type ApiMessage,
+    type ApiTemplate,
+    type ReplyPayload,
+} from './api';
+
+interface PendingMessage {
+    key: string;
+    type: 'text' | 'template';
+    body: string | null;
+    templateName: string | null;
+    status: 'sending' | 'failed';
+    error?: string;
+    payload: ReplyPayload;
+}
 
 export function Thread({ conversationId }: { conversationId: string | null }) {
     const { data, fetchNextPage, hasNextPage, isFetchingNextPage, isLoading } = useThread(conversationId);
     const resolve = useResolve();
     const markRead = useMarkRead();
+    const reply = useReply();
+    const queryClient = useQueryClient();
 
     const pages = data?.pages ?? [];
     const conversation = pages[0]?.conversation;
-    // Pages arrive newest-first; flatten then reverse → oldest-first for display.
-    const messages = pages.flatMap((page) => page.data).reverse();
-    const newestId = messages[messages.length - 1]?.id;
+    const serverMessages = pages.flatMap((page) => page.data).reverse(); // oldest-first
+    const newestId = serverMessages[serverMessages.length - 1]?.id;
+
+    const [pending, setPending] = useState<PendingMessage[]>([]);
+
+    // Drop a "sending" bubble once its real row arrives (matched by the key).
+    useEffect(() => {
+        const serverKeys = new Set(serverMessages.map((m) => m.client_message_id).filter(Boolean));
+        setPending((list) => list.filter((p) => !(p.status === 'sending' && serverKeys.has(p.key))));
+    }, [serverMessages]);
+
+    // A failed pending bubble (with retry) hides the server's failed row for that key.
+    const failedKeys = new Set(pending.filter((p) => p.status === 'failed').map((p) => p.key));
+    const visibleServer = serverMessages.filter((m) => !m.client_message_id || !failedKeys.has(m.client_message_id));
 
     const scrollRef = useRef<HTMLDivElement>(null);
     const nearBottom = useRef(true);
@@ -25,7 +62,6 @@ export function Thread({ conversationId }: { conversationId: string | null }) {
     const prevPageCount = useRef(0);
     const prevScrollHeight = useRef(0);
 
-    // Auto mark-read once when opening an unread thread.
     const markedRef = useRef<string | null>(null);
     useEffect(() => {
         if (conversation?.unread && markedRef.current !== conversation.id) {
@@ -42,21 +78,54 @@ export function Thread({ conversationId }: { conversationId: string | null }) {
     useLayoutEffect(() => {
         const el = scrollRef.current;
         if (!el) return;
-
         if (prevConversationId.current !== conversationId) {
-            prevConversationId.current = conversationId; // new thread → jump to newest
+            prevConversationId.current = conversationId;
             el.scrollTop = el.scrollHeight;
             nearBottom.current = true;
         } else if (pages.length > prevPageCount.current) {
-            // Older page prepended → keep the reading position steady.
-            el.scrollTop += el.scrollHeight - prevScrollHeight.current;
+            el.scrollTop += el.scrollHeight - prevScrollHeight.current; // older page prepended
         } else if (nearBottom.current) {
-            el.scrollTop = el.scrollHeight; // new message while at the bottom → follow
+            el.scrollTop = el.scrollHeight;
         }
-
         prevPageCount.current = pages.length;
         prevScrollHeight.current = el.scrollHeight;
-    }, [conversationId, pages.length, newestId]);
+    }, [conversationId, pages.length, newestId, pending.length]);
+
+    function send(message: PendingMessage) {
+        setPending((list) =>
+            list.some((p) => p.key === message.key)
+                ? list.map((p) => (p.key === message.key ? { ...message, status: 'sending', error: undefined } : p))
+                : [...list, message],
+        );
+        reply.mutate(
+            { id: conversationId!, payload: message.payload },
+            {
+                onSuccess: () => queryClient.invalidateQueries({ queryKey: ['thread', conversationId] }),
+                onError: (error) => {
+                    const text = error instanceof ApiError ? error.message : 'Send failed.';
+                    setPending((list) => list.map((p) => (p.key === message.key ? { ...p, status: 'failed', error: text } : p)));
+                    toastError(text);
+                },
+            },
+        );
+    }
+
+    function sendText(body: string) {
+        const key = newIdempotencyKey();
+        send({ key, type: 'text', body, templateName: null, status: 'sending', payload: { type: 'text', body, client_message_id: key } });
+    }
+
+    function sendTemplate(template: ApiTemplate, components: unknown[]) {
+        const key = newIdempotencyKey();
+        send({
+            key,
+            type: 'template',
+            body: null,
+            templateName: template.name,
+            status: 'sending',
+            payload: { type: 'template', template: template.name, language: template.language, components, client_message_id: key },
+        });
+    }
 
     if (conversationId === null) {
         return (
@@ -78,6 +147,7 @@ export function Thread({ conversationId }: { conversationId: string | null }) {
 
     const name = displayName(conversation.contact);
     const adminId = conversation.contact?.shopify_customer_id?.split('/').pop();
+    const templateModalId = `template-picker-${conversation.id}`;
 
     return (
         <div style={PANE_STYLE}>
@@ -92,9 +162,7 @@ export function Thread({ conversationId }: { conversationId: string | null }) {
                             </div>
                             <div style={{ display: 'flex', gap: 6, alignItems: 'center', color: '#6d7175', fontSize: 13 }}>
                                 {conversation.window_open ? <Dot tone="success" /> : null}
-                                <span>
-                                    {conversation.window_open ? 'Online now' : conversation.contact?.phone || conversation.contact?.wa_id}
-                                </span>
+                                <span>{conversation.window_open ? 'Online now' : conversation.contact?.phone || conversation.contact?.wa_id}</span>
                             </div>
                         </div>
                     </div>
@@ -133,30 +201,40 @@ export function Thread({ conversationId }: { conversationId: string | null }) {
                 <div style={{ padding: 20, display: 'flex', flexDirection: 'column', gap: 12 }}>
                     {hasNextPage ? (
                         <div style={{ textAlign: 'center' }}>
-                            <s-button
-                                variant="tertiary"
-                                onClick={() => fetchNextPage()}
-                                loading={isFetchingNextPage || undefined}
-                            >
+                            <s-button variant="tertiary" onClick={() => fetchNextPage()} loading={isFetchingNextPage || undefined}>
                                 Load older messages
                             </s-button>
                         </div>
                     ) : null}
 
-                    {messages.length === 0 ? (
+                    {visibleServer.length === 0 && pending.length === 0 ? (
                         <div style={{ textAlign: 'center', color: '#6d7175', fontSize: 13 }}>No messages yet in this thread.</div>
                     ) : (
-                        messages.map((message) => <MessageBubble key={message.id} message={message} />)
+                        <>
+                            {visibleServer.map((message) => (
+                                <MessageBubble key={message.id} message={message} />
+                            ))}
+                            {pending.map((message) => (
+                                <PendingBubble key={message.key} message={message} onRetry={() => send(message)} />
+                            ))}
+                        </>
                     )}
                 </div>
             </div>
+
+            <Composer
+                windowOpen={conversation.window_open}
+                windowExpiresAt={conversation.window_expires_at}
+                sending={reply.isPending}
+                onSendText={sendText}
+                templateModalId={templateModalId}
+            />
+            <TemplatePicker modalId={templateModalId} customerName={conversation.contact?.name} onSend={sendTemplate} />
         </div>
     );
 }
 
-function MessageBubble({ message }: { message: ApiMessage }) {
-    const outgoing = message.direction === 'outbound';
-
+function Bubble({ outgoing, children }: { outgoing: boolean; children: React.ReactNode }) {
     return (
         <div style={{ display: 'flex', justifyContent: outgoing ? 'flex-end' : 'flex-start' }}>
             <div
@@ -168,26 +246,42 @@ function MessageBubble({ message }: { message: ApiMessage }) {
                     padding: 10,
                 }}
             >
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                    <MessageBody message={message} />
-                    <div
-                        style={{
-                            display: 'flex',
-                            gap: 6,
-                            alignItems: 'center',
-                            justifyContent: outgoing ? 'flex-end' : 'flex-start',
-                            color: '#6d7175',
-                            fontSize: 12,
-                        }}
-                    >
-                        {message.from_bot ? <s-badge>Bot</s-badge> : null}
-                        {message.type === 'template' ? <span>Template</span> : null}
-                        <span>{formatTime(message.created_at)}</span>
-                        {outgoing ? <MessageTicks status={message.status} /> : null}
-                    </div>
-                </div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>{children}</div>
             </div>
         </div>
+    );
+}
+
+function MessageBubble({ message }: { message: ApiMessage }) {
+    const outgoing = message.direction === 'outbound';
+    return (
+        <Bubble outgoing={outgoing}>
+            <MessageBody message={message} />
+            <div style={{ display: 'flex', gap: 6, alignItems: 'center', justifyContent: outgoing ? 'flex-end' : 'flex-start', color: '#6d7175', fontSize: 12 }}>
+                {message.from_bot ? <s-badge>Bot</s-badge> : null}
+                {message.type === 'template' ? <span>Template</span> : null}
+                <span>{formatTime(message.created_at)}</span>
+                {outgoing ? <MessageTicks status={message.status} /> : null}
+            </div>
+        </Bubble>
+    );
+}
+
+function PendingBubble({ message, onRetry }: { message: PendingMessage; onRetry: () => void }) {
+    return (
+        <Bubble outgoing>
+            <span>{message.body ?? (message.templateName ? `Template: ${message.templateName}` : '')}</span>
+            {message.status === 'failed' ? (
+                <div style={{ display: 'flex', gap: 8, alignItems: 'center', justifyContent: 'flex-end', color: '#c9231b', fontSize: 12 }}>
+                    <span>{message.error ?? 'Send failed.'}</span>
+                    <s-button variant="tertiary" onClick={onRetry}>
+                        Retry
+                    </s-button>
+                </div>
+            ) : (
+                <div style={{ display: 'flex', justifyContent: 'flex-end', color: '#6d7175', fontSize: 12 }}>Sending…</div>
+            )}
+        </Bubble>
     );
 }
 
@@ -208,5 +302,3 @@ function Placeholder({ text }: { text: string }) {
         </div>
     );
 }
-
-export type { ApiConversation };
