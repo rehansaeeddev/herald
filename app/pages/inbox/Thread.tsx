@@ -122,8 +122,8 @@ export function Thread({ conversationId }: { conversationId: string | null }) {
                 <div style={{ padding: 16, paddingBottom: 0 }}>
                     <s-banner tone="warning" heading="Outside the 24-hour service window">
                         <s-paragraph>
-                            {name} hasn't messaged in over 24 hours, so free-form replies won't deliver. Send an
-                            approved template to re-engage — the customer's reply reopens the window.
+                            {name} hasn’t messaged in over 24 hours, so free-form replies won’t deliver. Send an
+                            approved template to re-engage — the customer’s reply reopens the window.
                         </s-paragraph>
                     </s-banner>
                 </div>

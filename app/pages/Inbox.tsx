@@ -1,6 +1,7 @@
 import { useNavigate, useSearchParams } from 'react-router';
 
 import { ConversationList } from './inbox/ConversationList';
+import { ContextPanel } from './inbox/ContextPanel';
 import { Thread } from './inbox/Thread';
 
 /**
@@ -41,6 +42,11 @@ export default function Inbox() {
                 <div style={{ flex: 1, minWidth: 0, display: 'flex' }}>
                     <Thread conversationId={activeId} />
                 </div>
+                {activeId ? (
+                    <div style={{ flex: '0 0 320px', maxWidth: 320, minWidth: 0, display: 'flex' }}>
+                        <ContextPanel conversationId={activeId} />
+                    </div>
+                ) : null}
             </div>
         </s-page>
     );

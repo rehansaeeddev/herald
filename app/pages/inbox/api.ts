@@ -26,6 +26,7 @@ export interface ApiContact {
     total_spend_cents: number;
     tags: string[];
     last_message_at: string | null;
+    created_at: string | null;
 }
 
 export interface ApiConversation {
@@ -62,6 +63,8 @@ interface Cursor {
 }
 interface ListPage extends Cursor {
     data: ApiConversation[];
+    /** Total unread for the shop — only the "Unread · N" chip (see backend). */
+    unread_count?: number;
 }
 interface ThreadPage extends Cursor {
     data: ApiMessage[];
@@ -120,6 +123,15 @@ export function useMarkRead() {
     return useMutation({
         mutationFn: (id: string) => api.post(`/conversations/${id}/read`),
         onSuccess: () => queryClient.invalidateQueries({ queryKey: ['conversations'] }),
+    });
+}
+
+export function useOptIn() {
+    const queryClient = useQueryClient();
+    return useMutation({
+        mutationFn: (vars: { id: string; optIn: boolean }) =>
+            api.post(`/conversations/${vars.id}/opt-in`, { opt_in: vars.optIn }),
+        onSuccess: (_result, vars) => queryClient.invalidateQueries({ queryKey: ['thread', vars.id] }),
     });
 }
 

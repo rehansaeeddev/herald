@@ -38,6 +38,17 @@ export function ConversationList({
     const filters: ListFilters = { ...(search ? { search } : {}), ...(filter === 'unread' ? { unread: true } : {}) };
     const { data, fetchNextPage, hasNextPage, isFetchingNextPage, isLoading } = useConversations(filters);
     const conversations = data?.pages.flatMap((page) => page.data) ?? [];
+    const unreadCount = data?.pages[0]?.unread_count ?? 0;
+
+    // Auto-open the first conversation, like the original — but never override a
+    // deep link (?c=), and not at narrow widths (show the list first there).
+    const autoSelected = useRef(false);
+    useEffect(() => {
+        if (!autoSelected.current && !activeId && conversations.length > 0 && window.innerWidth >= 768) {
+            autoSelected.current = true;
+            onSelect(conversations[0].id);
+        }
+    }, [activeId, conversations, onSelect]);
 
     function onScroll(event: UIEvent<HTMLDivElement>) {
         const el = event.currentTarget;
@@ -76,7 +87,7 @@ export function ConversationList({
                             variant={filter === 'unread' ? 'primary' : 'tertiary'}
                             onClick={() => setFilter('unread')}
                         >
-                            Unread
+                            {`Unread · ${unreadCount}`}
                         </s-button>
                     </s-stack>
                 </s-stack>
