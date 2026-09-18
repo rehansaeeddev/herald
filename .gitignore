@@ -35,3 +35,6 @@ scripts/dev-stable.sh
 
 # Local one-off demo seeder (not part of the app)
 seed-demo.mjs
+
+# Vite build output (copied into the backend's public/frontend)
+/dist

@@ -1,0 +1,12 @@
+/* Base layout only — Polaris web components (loaded by the shell) own the UI. */
+html,
+body,
+#root {
+    height: 100%;
+    margin: 0;
+}
+
+/* Shared <dialog> modal backdrop (app/components/Modal.tsx). */
+dialog::backdrop {
+    background: rgba(0, 0, 0, 0.4);
+}

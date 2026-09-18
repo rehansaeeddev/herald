@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Herald harness</title>
+    <!--
+      Local dev harness — the "quick look" at the frontend WITHOUT the Shopify
+      admin, App Bridge or a tunnel. It:
+        - loads the real built bundle (reads manifest.json, so it survives rebuilds),
+        - stubs App Bridge (the real one redirects out of a non-admin page),
+        - mocks the /api/herald/* API with sample data.
+      It therefore shows page layout + components, but NOT the admin sidebar nav,
+      NOT real shop data, and NOT the session-token'd API. Use the admin route for
+      the real thing. Pick a page with the hash, e.g. #/templates, #/inbox, #/segments.
+    -->
+    <script>
+        // Match the router's /app basename; the hash chooses the route.
+        history.replaceState({}, '', '/app' + (location.hash.slice(1) || ''));
+
+        // Stand in for App Bridge (never the real one outside the admin iframe).
+        window.shopify = new Proxy(function () {}, { get: () => window.shopify, apply: () => undefined });
+
+        const ago = (m) => new Date(Date.now() - m * 60000).toISOString();
+        // Minimal-but-valid sample responses so pages render instead of erroring.
+        // Unmocked endpoints fall back to {} — pages then show their empty states.
+        const FIXTURES = {
+            'GET /api/herald/shop': { shop: { domain: 'demo-store.myshopify.com', name: 'Demo Store', currency: 'PKR' } },
+            'GET /api/herald/whatsapp/connection': { connection: { status: 'connected', phone_number: '+92 300 0000000', phone_number_id: '123', waba_id: 'W1', has_token: true }, signup: { app_id: null, config_id: null } },
+            'GET /api/herald/dashboard/overview': { greeting: 'Good afternoon', shop_name: 'demo-store', shop_domain: 'demo-store.myshopify.com', connection: { state: 'connected', phone: '+92 300 0000000' }, automations: { active: 2, top: [{ id: '1', name: 'Order confirmation', sends: 84 }, { id: '2', name: 'Shipping update', sends: 41 }] } },
+            'GET /api/herald/dashboard/metrics': { range: { from: '', to: '' }, conversations: { total: 40, unread: 3, open: 9 }, messages: { sent: 180, delivered: 720, read: 260, failed: 20, inbound: 190 } },
+            'GET /api/herald/dashboard/health': { rows: [{ key: 'meta_cloud_api', label: 'Meta Cloud API', value: 'Live', tone: 'success' }, { key: 'shopify_webhooks', label: 'Shopify webhooks', value: 'Last event 8m ago', tone: 'success' }, { key: 'send_queue', label: 'Send queue', value: 'Clear', tone: 'success' }, { key: 'template_drafts', label: 'Template drafts', value: '1 draft', tone: 'attention' }, { key: 'access_token', label: 'Access token', value: 'renews Nov 17', tone: 'success' }] },
+            'GET /api/herald/activity': { data: [{ id: '1', category: 'send', tone: 'success', text: 'Order confirmation delivered', created_at: ago(5) }, { id: '2', category: 'reply', tone: 'info', text: 'New customer reply received', created_at: ago(30) }] },
+            'GET /api/herald/conversations': { data: [{ id: 'c1', contact: { name: 'Ali Ahmed', phone: '+92 300 1112222', tags: ['vip'] }, last_message_preview: 'Thanks!', last_message_at: ago(6), unread: true }, { id: 'c2', contact: { name: 'Sara Khan', phone: '+92 301 3334444', tags: [] }, last_message_preview: 'Where is my order?', last_message_at: ago(90), unread: false }], unread_count: 1, meta: { next_cursor: null } },
+            'GET /api/herald/segments': { data: [{ id: 1, name: 'VIP buyers', criteria: { min_orders: 3, min_spend_cents: 20000, tag: 'vip' }, is_system: false, member_count: 128, used_by_campaigns: ['Spring VIP blast'] }, { id: 2, name: 'All opted-in', criteria: {}, is_system: true, member_count: 640, used_by_campaigns: [] }] },
+            'GET /api/herald/templates': { templates: [{ id: 1, name: 'order_confirmation', category: 'utility', language: 'en_US', status: 'approved', body: 'Hi {{first_name}}, your order {{order_number}} is confirmed.', header: null, footer: null, buttons: [], variables: ['first_name', 'order_number'], sample_values: { first_name: 'Olivia', order_number: '#1042' }, sends_count: 84, last_used_at: null, is_draft: false, can_send: true, used_by: { automations: ['Order confirmation'], campaigns: [] }, rejection_reason: null, updated_at: ago(120) }, { id: 2, name: 'welcome_draft', category: 'marketing', language: 'ur', status: 'draft', body: 'Welcome!', header: null, footer: null, buttons: [], variables: [], sample_values: {}, sends_count: 0, last_used_at: null, is_draft: true, can_send: false, used_by: { automations: [], campaigns: [] }, rejection_reason: null, updated_at: ago(30) }] },
+        };
+
+        const nativeFetch = window.fetch.bind(window);
+        window.fetch = async (input, init) => {
+            const raw = typeof input === 'string' ? input : input.url;
+            const method = ((init && init.method) || (typeof input !== 'string' && input.method) || 'GET').toUpperCase();
+            const path = raw.replace(/^https?:\/\/[^/]+/, '').split('?')[0];
+            if (!path.startsWith('/api/herald')) return nativeFetch(input, init);
+            const body = FIXTURES[`${method} ${path}`] ?? (method === 'GET' ? {} : { ok: true });
+            const status = method === 'POST' && !FIXTURES[`${method} ${path}`] ? 201 : 200;
+            return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+        };
+    </script>
+
+    <script src="https://cdn.shopify.com/shopifycloud/polaris.js"></script>
+    <script>
+        // Load the current build from the manifest so this file never goes stale.
+        // Absolute /frontend/* paths — relative ones would resolve against the
+        // router path we just set with replaceState (e.g. /app/templates).
+        (async () => {
+            const manifest = await fetch('/frontend/manifest.json').then((r) => r.json());
+            const entry = manifest['app/main.tsx'] ?? Object.values(manifest).find((e) => e.isEntry);
+            for (const css of entry.css ?? []) {
+                const link = document.createElement('link');
+                link.rel = 'stylesheet';
+                link.href = '/frontend/' + css;
+                document.head.appendChild(link);
+            }
+            const script = document.createElement('script');
+            script.type = 'module';
+            script.src = '/frontend/' + entry.file;
+            document.body.appendChild(script);
+        })();
+    </script>
+</head>
+<body>
+    <div id="root"></div>
+</body>
+</html>
