@@ -68,6 +68,9 @@ export function Composer({
                     <s-button variant="tertiary" onClick={() => fileRef.current?.click()} disabled={!windowOpen || undefined}>
                         Attach
                     </s-button>
+                    <s-button variant="tertiary" disabled aria-label="Emoji — coming soon">
+                        😊
+                    </s-button>
                     <input
                         ref={fileRef}
                         type="file"

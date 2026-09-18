@@ -12,9 +12,11 @@ type Filter = 'all' | 'unread';
 export function ConversationList({
     activeId,
     onSelect,
+    onNewConversation,
 }: {
     activeId: string | null;
     onSelect: (id: string) => void;
+    onNewConversation: () => void;
 }) {
     const [query, setQuery] = useState('');
     const [filter, setFilter] = useState<Filter>('all');
@@ -99,7 +101,7 @@ export function ConversationList({
                         <s-spinner accessibilitylabel="Loading conversations" />
                     </div>
                 ) : conversations.length === 0 ? (
-                    <EmptyList search={search} onClear={clearFilters} />
+                    <EmptyList search={search} onClear={clearFilters} onNewConversation={onNewConversation} />
                 ) : (
                     <>
                         {conversations.map((conversation) => (
@@ -122,7 +124,15 @@ export function ConversationList({
     );
 }
 
-function EmptyList({ search, onClear }: { search?: string; onClear: () => void }) {
+function EmptyList({
+    search,
+    onClear,
+    onNewConversation,
+}: {
+    search?: string;
+    onClear: () => void;
+    onNewConversation: () => void;
+}) {
     // A search/filter that matched nothing vs a genuinely empty inbox.
     const matching = Boolean(search);
     return (
@@ -134,11 +144,15 @@ function EmptyList({ search, onClear }: { search?: string; onClear: () => void }
                     ? 'Try clearing the filter or searching by phone number.'
                     : 'Start a thread with a customer, or wait for an inbound message once webhooks are live.'}
             </s-paragraph>
-            {matching ? (
-                <div style={{ marginTop: 12 }}>
+            <div style={{ marginTop: 12 }}>
+                {matching ? (
                     <s-button onClick={onClear}>Clear filters</s-button>
-                </div>
-            ) : null}
+                ) : (
+                    <s-button variant="primary" onClick={onNewConversation}>
+                        New conversation
+                    </s-button>
+                )}
+            </div>
         </div>
     );
 }

@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type UIEvent } from 'reac
 import { useQueryClient } from '@tanstack/react-query';
 
 import { ApiError, newIdempotencyKey } from '../../lib/api';
-import { toastError } from '../../lib/toast';
+import { toastError, toastSuccess } from '../../lib/toast';
 import { Avatar } from '../../components/Avatar';
 import { Dot } from '../../components/Dot';
 import { MessageTicks } from '../../components/MessageTicks';
@@ -181,7 +181,16 @@ export function Thread({ conversationId }: { conversationId: string | null }) {
                                 View profile
                             </s-button>
                         ) : null}
-                        <s-button onClick={() => resolve.mutate(conversation.id)} loading={resolve.isPending || undefined}>
+                        <s-button
+                            onClick={() =>
+                                resolve.mutate(conversation.id, {
+                                    onSuccess: () => toastSuccess('Conversation resolved.'),
+                                    onError: (error) =>
+                                        toastError(error instanceof ApiError ? error.message : 'Could not resolve.'),
+                                })
+                            }
+                            loading={resolve.isPending || undefined}
+                        >
                             Resolve
                         </s-button>
                     </div>
