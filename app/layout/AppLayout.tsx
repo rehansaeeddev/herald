@@ -1,6 +1,8 @@
 import { type MouseEvent } from 'react';
 import { Outlet, useNavigate } from 'react-router';
 
+import { SessionNotices } from '../components/SessionNotices';
+
 /**
  * The persistent app frame. Renders the Shopify admin sidebar via App Bridge's
  * <ui-nav-menu> web component, then the active page in <Outlet>. Order matches
@@ -66,6 +68,7 @@ export function AppLayout() {
                 ))}
             </ui-nav-menu>
 
+            <SessionNotices />
             <Outlet />
         </>
     );

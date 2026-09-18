@@ -1,3 +1,4 @@
+/// <reference types="vitest/config" />
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import { copyBuild } from './scripts/copy-build.mjs';
@@ -34,5 +35,10 @@ export default defineConfig({
             // Entry must match EmbeddedAppController::ENTRY in the backend.
             input: 'app/main.tsx',
         },
+    },
+    test: {
+        // api.ts is transport logic — mocked fetch, no DOM needed.
+        environment: 'node',
+        include: ['app/**/*.test.ts', 'app/**/*.test.tsx'],
     },
 });
