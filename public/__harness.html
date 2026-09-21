@@ -22,18 +22,148 @@
         window.shopify = new Proxy(function () {}, { get: () => window.shopify, apply: () => undefined });
 
         const ago = (m) => new Date(Date.now() - m * 60000).toISOString();
+        // Small builders so the inbox thread fixtures stay readable.
+        const contact = (id, name, phone, wa_id, over = {}) => ({
+            id, wa_id, name, phone, email: null, consent_status: 'subscribed', opt_in: true,
+            opt_in_source: 'checkout', opt_in_at: ago(20000), shopify_customer_id: null,
+            orders_count: 0, total_spend_cents: 0, tags: [], last_message_at: ago(6), created_at: ago(30000), ...over,
+        });
+        const msg = (id, direction, type, over = {}) => ({
+            id, client_message_id: null, direction, from_bot: false, type, body: null,
+            template_name: null, media_id: null, media_type: null, media_mime: null,
+            status: direction === 'inbound' ? 'received' : 'delivered', error_reason: null,
+            wa_message_id: 'wamid.' + id, sent_at: over.created_at ?? ago(10), created_at: ago(10), ...over,
+        });
+        // Carts & orders builders — an abandoned checkout row and an order row.
+        const checkout = (id, name, phone, wa_id, over = {}) => ({
+            id, customer_name: name, phone, wa_id, line_items: [{ title: 'Lawn suit', quantity: 1 }],
+            total_cents: 45000, currency: 'PKR', abandoned_at: ago(120), contacted: false, status: 'open', ...over,
+        });
+        const order = (id, order_number, over = {}) => ({
+            id, order_number, customer_name: 'Customer ' + id, phone: '+92 300 0000000', wa_id: '923000000000',
+            total_cents: 60000, currency: 'PKR', financial_status: 'paid', fulfillment_status: null,
+            is_cod: false, cod_status: 'none', processed_at: ago(180), ...over,
+        });
+        // Analytics — n days of deterministic sample series (a mock, not real data).
+        const analytics = (n) => {
+            const series = [];
+            const totals = { sent: 0, delivered: 0, read: 0, inbound: 0, carts_recovered: 0 };
+            for (let i = n - 1; i >= 0; i--) {
+                const date = new Date(Date.now() - i * 86400000).toISOString().slice(0, 10);
+                const sent = 24 + Math.round(14 * (1 + Math.sin(i / 3)));
+                const delivered = Math.round(sent * 0.92);
+                const read = Math.round(delivered * 0.6);
+                const inbound = Math.round(sent * 0.18);
+                const carts_recovered = i % 5 === 0 ? 2 : 0;
+                series.push({ date, sent, delivered, read, inbound, carts_recovered });
+                totals.sent += sent; totals.delivered += delivered; totals.read += read;
+                totals.inbound += inbound; totals.carts_recovered += carts_recovered;
+            }
+            return { range_days: n, timezone: 'Asia/Karachi', has_data: true, totals, series };
+        };
+        // Automations — an active one with real funnel counts, a paused one, and one
+        // stuck on an unsupported trigger (renders "Trigger not available yet").
+        const AUTO1 = { id: 1, name: 'Order confirmation', category: 'transactional', trigger: 'order_placed', trigger_supported: true, status: 'active', config: {}, sent_count: 320, delivered_count: 300, read_count: 210, last_sent_at: ago(60), steps: [{ id: 1, position: 1, template_name: 'order_confirmation', delay_minutes: 0, body: null }], updated_at: ago(120) };
+        const AUTO2 = { id: 2, name: 'Abandoned cart recovery', category: 'recovery', trigger: 'cart_abandoned', trigger_supported: true, status: 'paused', config: {}, sent_count: 140, delivered_count: 120, read_count: 60, last_sent_at: ago(2000), steps: [{ id: 2, position: 1, template_name: 'order_confirmation', delay_minutes: 60, body: null }], updated_at: ago(3000) };
+        const AUTO3 = { id: 3, name: 'Win-back offer', category: 'custom', trigger: 'tagged_vip', trigger_supported: false, status: 'draft', config: {}, sent_count: 0, delivered_count: 0, read_count: 0, last_sent_at: null, steps: [], updated_at: ago(30) };
+
         // Minimal-but-valid sample responses so pages render instead of erroring.
         // Unmocked endpoints fall back to {} — pages then show their empty states.
         const FIXTURES = {
+            'GET /api/herald/automations': { data: [AUTO1, AUTO2, AUTO3], metrics: { messages_sent: 460, read_rate: 64, active_count: 1, total_count: 3 } },
+            'GET /api/herald/automations/1': AUTO1,
+            'GET /api/herald/automations/2': AUTO2,
+            'GET /api/herald/automations/3': AUTO3,
             'GET /api/herald/shop': { shop: { domain: 'demo-store.myshopify.com', name: 'Demo Store', currency: 'PKR' } },
             'GET /api/herald/whatsapp/connection': { connection: { status: 'connected', phone_number: '+92 300 0000000', phone_number_id: '123', waba_id: 'W1', has_token: true }, signup: { app_id: null, config_id: null } },
             'GET /api/herald/dashboard/overview': { greeting: 'Good afternoon', shop_name: 'demo-store', shop_domain: 'demo-store.myshopify.com', connection: { state: 'connected', phone: '+92 300 0000000' }, automations: { active: 2, top: [{ id: '1', name: 'Order confirmation', sends: 84 }, { id: '2', name: 'Shipping update', sends: 41 }] } },
             'GET /api/herald/dashboard/metrics': { range: { from: '', to: '' }, conversations: { total: 40, unread: 3, open: 9 }, messages: { sent: 180, delivered: 720, read: 260, failed: 20, inbound: 190 } },
             'GET /api/herald/dashboard/health': { rows: [{ key: 'meta_cloud_api', label: 'Meta Cloud API', value: 'Live', tone: 'success' }, { key: 'shopify_webhooks', label: 'Shopify webhooks', value: 'Last event 8m ago', tone: 'success' }, { key: 'send_queue', label: 'Send queue', value: 'Clear', tone: 'success' }, { key: 'template_drafts', label: 'Template drafts', value: '1 draft', tone: 'attention' }, { key: 'access_token', label: 'Access token', value: 'renews Nov 17', tone: 'success' }] },
             'GET /api/herald/activity': { data: [{ id: '1', category: 'send', tone: 'success', text: 'Order confirmation delivered', created_at: ago(5) }, { id: '2', category: 'reply', tone: 'info', text: 'New customer reply received', created_at: ago(30) }] },
-            'GET /api/herald/conversations': { data: [{ id: 'c1', contact: { name: 'Ali Ahmed', phone: '+92 300 1112222', tags: ['vip'] }, last_message_preview: 'Thanks!', last_message_at: ago(6), unread: true }, { id: 'c2', contact: { name: 'Sara Khan', phone: '+92 301 3334444', tags: [] }, last_message_preview: 'Where is my order?', last_message_at: ago(90), unread: false }], unread_count: 1, meta: { next_cursor: null } },
+            // Setup wizard (item 37): connected + automations on, test not yet sent
+            // — so #/wizard shows step 3 pending and the Dashboard nudge still shows.
+            'GET /api/herald/setup/status': { connected: true, automations_active: 2, test_sent: false, dismissed_at: null },
+            // Settings (item 51) — the settings hub, grouped by category. PATCH echoes
+            // a valid group so a harness save doesn't corrupt the cache. (The App Bridge
+            // save bar itself only shows in the real admin, not this stub.)
+            'GET /api/herald/settings': {
+                connected: true,
+                general: { store_name: 'Oveelab', domain: 'oveelab.myshopify.com', currency: 'PKR', timezone: 'Asia/Karachi' },
+                whatsapp: { status: 'connected', phone_number: '+92 300 1112222', display_name: 'Oveelab' },
+                sending: { allow_utility: true, allow_marketing: true, quiet_hours: '22:00-08:00', message_expiry_hours: 24 },
+                consent: { require_opt_in: true },
+            },
+            'PATCH /api/herald/settings/sending': { sending: { allow_utility: true, allow_marketing: true, quiet_hours: '22:00-08:00', message_expiry_hours: 24 } },
+            'PATCH /api/herald/settings/consent': { consent: { require_opt_in: true } },
+            // Analytics (item 52) — 30 days of sample series (query ignored by the mock).
+            'GET /api/herald/analytics': analytics(30),
+            // Billing (item 49) — SAMPLE plans so the card UI is reviewable; the real
+            // config ships empty (page then shows "Plans aren't available yet").
+            'GET /api/herald/billing': {
+                plans: [
+                    { key: 'starter', name: 'Starter', amount: 9, currency: 'USD', interval: 'EVERY_30_DAYS', trial_days: 0, conversation_limit: 200 },
+                    { key: 'growth', name: 'Growth', amount: 29, currency: 'USD', interval: 'EVERY_30_DAYS', trial_days: 7, conversation_limit: 1000 },
+                    { key: 'scale', name: 'Scale', amount: 99, currency: 'USD', interval: 'EVERY_30_DAYS', trial_days: 0, conversation_limit: 5000 },
+                ],
+                current: { plan: 'growth', status: 'active' },
+                usage: { conversations_this_month: 612 },
+                test: true,
+            },
+            'POST /api/herald/billing/subscribe': { confirmation_url: '#/billing' },
+            // Inbox: two conversations — c1 has an OPEN 24h window (free-text composer),
+            // c2's window has CLOSED (the composer becomes the template picker — the only
+            // re-engagement path). Both threads are fixtured below so #/inbox is reviewable.
+            'GET /api/herald/conversations': { data: [
+                { id: 'c1', status: 'open', unread: true, window_open: true, window_expires_at: ago(-1200), last_message_preview: 'Thanks! When will it ship?', last_message_at: ago(6), tags: ['vip'], contact: contact('c1', 'Ali Ahmed', '+92 300 1112222', '923001112222', { tags: ['vip'], orders_count: 12, total_spend_cents: 389000 }) },
+                { id: 'c2', status: 'open', unread: false, window_open: false, window_expires_at: ago(2000), last_message_preview: 'Where is my order?', last_message_at: ago(2000), tags: [], contact: contact('c2', 'Sara Khan', '+92 301 3334444', '923013334444', { orders_count: 2, total_spend_cents: 9900 }) },
+            ], unread_count: 1, meta: { next_cursor: null } },
+            // Thread pages (newest message first, as the backend returns them).
+            'GET /api/herald/conversations/c1': { conversation: { id: 'c1', status: 'open', unread: true, window_open: true, window_expires_at: ago(-1200), last_message_preview: 'Thanks! When will it ship?', last_message_at: ago(6), tags: ['vip'], contact: contact('c1', 'Ali Ahmed', '+92 300 1112222', '923001112222', { tags: ['vip'], orders_count: 12, total_spend_cents: 389000 }) }, data: [
+                msg('m3', 'inbound', 'text', { body: 'Thanks! When will it ship?', created_at: ago(6) }),
+                msg('m2', 'outbound', 'template', { template_name: 'order_confirmation', body: 'Hi Ali Ahmed, your order #1042 is confirmed.', status: 'read', created_at: ago(25) }),
+                msg('m1', 'inbound', 'text', { body: 'Hi, I just placed order #1042', created_at: ago(30) }),
+            ], meta: { next_cursor: null } },
+            'GET /api/herald/conversations/c2': { conversation: { id: 'c2', status: 'open', unread: false, window_open: false, window_expires_at: ago(2000), last_message_preview: 'Where is my order?', last_message_at: ago(2000), tags: [], contact: contact('c2', 'Sara Khan', '+92 301 3334444', '923013334444', { orders_count: 2, total_spend_cents: 9900 }) }, data: [
+                msg('m4', 'inbound', 'text', { body: 'Where is my order?', created_at: ago(2000) }),
+            ], meta: { next_cursor: null } },
             'GET /api/herald/segments': { data: [{ id: 1, name: 'VIP buyers', criteria: { min_orders: 3, min_spend_cents: 20000, tag: 'vip' }, is_system: false, member_count: 128, used_by_campaigns: ['Spring VIP blast'] }, { id: 2, name: 'All opted-in', criteria: {}, is_system: true, member_count: 640, used_by_campaigns: [] }] },
-            'GET /api/herald/templates': { templates: [{ id: 1, name: 'order_confirmation', category: 'utility', language: 'en_US', status: 'approved', body: 'Hi {{first_name}}, your order {{order_number}} is confirmed.', header: null, footer: null, buttons: [], variables: ['first_name', 'order_number'], sample_values: { first_name: 'Olivia', order_number: '#1042' }, sends_count: 84, last_used_at: null, is_draft: false, can_send: true, used_by: { automations: ['Order confirmation'], campaigns: [] }, rejection_reason: null, updated_at: ago(120) }, { id: 2, name: 'welcome_draft', category: 'marketing', language: 'ur', status: 'draft', body: 'Welcome!', header: null, footer: null, buttons: [], variables: [], sample_values: {}, sends_count: 0, last_used_at: null, is_draft: true, can_send: false, used_by: { automations: [], campaigns: [] }, rejection_reason: null, updated_at: ago(30) }] },
+            'GET /api/herald/contacts/stats': { all: 1240, subscribed: 820, unsubscribed: 140, none: 280, opt_in_rate: 66 },
+            'GET /api/herald/contacts': { data: [
+                { id: 1, wa_id: '923001234567', name: 'Ali Ahmed', phone: '+92 300 1234567', country: 'PK', email: 'ali@example.com', consent_status: 'subscribed', opt_in_source: 'checkout', opt_in_at: null, orders_count: 12, total_spend_cents: 389000, tags: ['vip'], last_message_at: ago(60), created_at: ago(10000) },
+                { id: 2, wa_id: '14155552671', name: 'Sara Khan', phone: '+1 415 555 2671', country: 'US', email: null, consent_status: 'none', opt_in_source: null, opt_in_at: null, orders_count: 2, total_spend_cents: 9900, tags: [], last_message_at: ago(1200), created_at: ago(5000) },
+                { id: 3, wa_id: '447911123456', name: 'Tom Fisher', phone: '+44 7911 123456', country: 'GB', email: null, consent_status: 'unsubscribed', opt_in_source: null, opt_in_at: null, orders_count: 5, total_spend_cents: 120000, tags: ['wholesale'], last_message_at: ago(3000), created_at: ago(8000) },
+            ], meta: { current_page: 1, last_page: 1, total: 1240 } },
+            'GET /api/herald/templates': { templates: [{ id: 1, name: 'order_confirmation', category: 'utility', language: 'en_US', status: 'approved', body: 'Hi {{first_name}}, your order {{order_number}} is confirmed.', header: null, footer: 'Herald Store', buttons: [], variables: ['first_name', 'order_number'], sample_values: { first_name: 'Olivia', order_number: '#1042' }, send_spec: { header_format: 'NONE', header_has_var: false, body_vars: ['first_name', 'order_number'], buttons: [] }, sends_count: 84, last_used_at: null, is_draft: false, can_send: true, used_by: { automations: ['Order confirmation'], campaigns: [] }, rejection_reason: null, updated_at: ago(120) }, { id: 2, name: 'welcome_draft', category: 'marketing', language: 'ur', status: 'draft', body: 'Welcome!', header: null, footer: null, buttons: [], variables: [], sample_values: {}, send_spec: { header_format: 'NONE', header_has_var: false, body_vars: [], buttons: [] }, sends_count: 0, last_used_at: null, is_draft: true, can_send: false, used_by: { automations: [], campaigns: [] }, rejection_reason: null, updated_at: ago(30) }] },
+            'GET /api/herald/campaigns': { data: [
+                { id: 1, name: 'Eid sale · 20% off', status: 'sent', segment_id: 1, template_name: 'order_confirmation', template_language: 'en_US', template_variables: { first_name: { source: 'contact_field', field: 'first_name' }, order_number: { source: 'fixed', value: 'EID20' } }, variable_fallback: 'there', scheduled_at: null, sent_at: ago(1440), updated_at: ago(1440) },
+                { id: 2, name: 'Weekend flash sale', status: 'scheduled', segment_id: null, template_name: 'order_confirmation', template_language: 'en_US', template_variables: null, variable_fallback: null, scheduled_at: ago(-2880), sent_at: null, updated_at: ago(120) },
+                { id: 3, name: 'New arrivals', status: 'draft', segment_id: 1, template_name: null, template_language: null, template_variables: null, variable_fallback: null, scheduled_at: null, sent_at: null, updated_at: ago(30) },
+            ] },
+            'GET /api/herald/campaigns/metrics': { messages_sent: 1240, read_rate: 62, range_days: 30 },
+            'GET /api/herald/campaigns/1': { id: 1, name: 'Eid sale · 20% off', status: 'sent', segment_id: 1, template_name: 'order_confirmation', template_language: 'en_US', template_variables: { first_name: { source: 'contact_field', field: 'first_name' }, order_number: { source: 'fixed', value: 'EID20' } }, variable_fallback: 'there', scheduled_at: null, sent_at: ago(1440), updated_at: ago(1440), recipient_count: 128, sent_count: 120, delivered_count: 96, replied_count: 12 },
+            'GET /api/herald/campaigns/2': { id: 2, name: 'Weekend flash sale', status: 'scheduled', segment_id: null, template_name: 'order_confirmation', template_language: 'en_US', template_variables: { first_name: { source: 'contact_field', field: 'first_name' }, order_number: { source: 'fixed', value: 'SALE' } }, variable_fallback: 'there', scheduled_at: ago(-2880), sent_at: null, updated_at: ago(120), recipient_count: 640, sent_count: 0, delivered_count: 0, replied_count: 0 },
+            'GET /api/herald/campaigns/3': { id: 3, name: 'New arrivals', status: 'draft', segment_id: 1, template_name: null, template_language: null, template_variables: null, variable_fallback: null, scheduled_at: null, sent_at: null, updated_at: ago(30), recipient_count: 128, sent_count: 0, delivered_count: 0, replied_count: 0 },
+            // Carts & orders (item 36). One checkout with no phone (Message disabled),
+            // one already contacted ("Reminder sent"). COD tab covers every status +
+            // a no-phone order (Request-confirmation disabled).
+            'GET /api/herald/commerce/metrics': { window_days: 3, currency: 'PKR', recovered_revenue_cents: 189000, recovered_count: 4, recovery_rate: 38, cod_confirmation_rate: 72, cod_waiting: 3, missing_phone: 5, counts: { abandoned: 3, orders: 4, cod: 4 } },
+            'GET /api/herald/commerce/checkouts': { data: [
+                checkout(1, 'Ali Ahmed', '+92 300 1112222', '923001112222', { line_items: [{ title: 'Kurta', quantity: 2 }, { title: 'Cap', quantity: 1 }], total_cents: 45000, abandoned_at: ago(120) }),
+                checkout(2, null, null, null, { line_items: [{ title: 'Lawn suit', quantity: 1 }], total_cents: 32000, abandoned_at: ago(600) }),
+                checkout(3, 'Sara Khan', '+92 301 3334444', '923013334444', { total_cents: 78000, abandoned_at: ago(2000), contacted: true }),
+            ], meta: { next_cursor: null } },
+            'GET /api/herald/commerce/orders': { data: [
+                order(1, '#1042', { fulfillment_status: 'fulfilled', total_cents: 120000 }),
+                order(2, '#1043', { is_cod: true, cod_status: 'pending', financial_status: 'pending', total_cents: 56000 }),
+                order(3, '#1044', { is_cod: true, cod_status: 'confirmed', financial_status: 'pending', total_cents: 34000 }),
+                order(4, '#1045', { financial_status: 'pending', total_cents: 21000 }),
+            ], meta: { next_cursor: null } },
+            'GET /api/herald/commerce/orders?cod=1': { data: [
+                order(2, '#1043', { is_cod: true, cod_status: 'pending', financial_status: 'pending', total_cents: 56000 }),
+                order(3, '#1044', { is_cod: true, cod_status: 'confirmed', financial_status: 'pending', total_cents: 34000 }),
+                order(5, '#1046', { is_cod: true, cod_status: 'declined', financial_status: 'pending', total_cents: 18000 }),
+                order(6, '#1047', { is_cod: true, cod_status: 'pending', financial_status: 'pending', wa_id: null, phone: null, total_cents: 27000 }),
+            ], meta: { next_cursor: null } },
         };
 
         const nativeFetch = window.fetch.bind(window);
@@ -42,8 +172,12 @@
             const method = ((init && init.method) || (typeof input !== 'string' && input.method) || 'GET').toUpperCase();
             const path = raw.replace(/^https?:\/\/[^/]+/, '').split('?')[0];
             if (!path.startsWith('/api/herald')) return nativeFetch(input, init);
-            const body = FIXTURES[`${method} ${path}`] ?? (method === 'GET' ? {} : { ok: true });
-            const status = method === 'POST' && !FIXTURES[`${method} ${path}`] ? 201 : 200;
+            // The Carts page hits /commerce/orders twice (all vs COD); let ?cod=1
+            // pick the COD fixture. Everything else matches on method + path only.
+            let key = `${method} ${path}`;
+            if (path === '/api/herald/commerce/orders' && /[?&]cod=1(&|$)/.test(raw)) key += '?cod=1';
+            const body = FIXTURES[key] ?? FIXTURES[`${method} ${path}`] ?? (method === 'GET' ? {} : { ok: true });
+            const status = method === 'POST' && !FIXTURES[key] && !FIXTURES[`${method} ${path}`] ? 201 : 200;
             return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
         };
     </script>

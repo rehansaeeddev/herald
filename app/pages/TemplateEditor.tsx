@@ -66,7 +66,7 @@ export default function TemplateEditor() {
     }
 
     // Remount the form per template id so its state seeds cleanly from the load.
-    return <EditorForm key={id} id={id} template={data.template} />;
+    return <EditorForm key={id} id={id} template={data} />;
 }
 
 function EditorForm({ id, template }: { id: string; template: ApiTemplate }) {

@@ -1,4 +1,8 @@
-export type TemplateStatus = 'draft' | 'in_review' | 'approved' | 'rejected' | 'paused' | 'disabled';
+// The template lifecycle enum is part of the API contract — defined once in
+// lib/endpoints/templates.ts and re-exported here for this page's consumers.
+import type { TemplateStatus } from '../../lib/endpoints/templates';
+
+export type { TemplateStatus };
 
 /** Status → badge label + tone. Neutral (no tone) for draft. */
 export const STATUS_META: Record<TemplateStatus, { label: string; tone?: 'success' | 'attention' | 'critical' }> = {

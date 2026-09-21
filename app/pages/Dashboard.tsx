@@ -1,7 +1,9 @@
 import { useState, type CSSProperties, type ReactNode } from 'react';
 import { Link } from 'react-router';
+import { useQueryClient } from '@tanstack/react-query';
 
 import { Dot } from '../components/Dot';
+import { setupComplete, useSetupStatus } from '../lib/hooks/useSetupStatus';
 import {
     useDashboardMetrics,
     useHealth,
@@ -27,16 +29,25 @@ const halfGrid: CSSProperties = { display: 'grid', gridTemplateColumns: 'repeat(
  */
 export default function Dashboard() {
     const [testOpen, setTestOpen] = useState(false);
+    const queryClient = useQueryClient();
     const overview = useOverview();
     const metrics = useDashboardMetrics();
     const health = useHealth();
     const activity = useRecentActivity();
+    const setup = useSetupStatus();
 
     const data = overview.data;
     const connection = data?.connection.state ?? 'none';
     const phone = data?.connection.phone ?? null;
     const automationsActive = data?.automations.active ?? 0;
     const topAutomations = data?.automations.top ?? [];
+
+    // The onboarding nudge respects the persisted skip and stops once all three
+    // steps are done — the original re-offered it on every load.
+    const testSent = setup.data?.test_sent ?? false;
+    const setupDismissed = setup.data?.dismissed_at != null;
+    const setupDone = setupComplete(setup.data);
+    const showOnboarding = !setup.isLoading && !setupDismissed && !setupDone;
 
     const stats = deriveStats(metrics.data);
     // The original titled the page "{greeting}, {shopName}" (e.g. "Good afternoon,
@@ -50,9 +61,11 @@ export default function Dashboard() {
             <s-button slot="primaryAction" onClick={() => setTestOpen(true)}>
                 Send test message
             </s-button>
-            <s-button slot="secondary-actions" href="/app/wizard">
-                Setup wizard
-            </s-button>
+            {!setupDone ? (
+                <s-button slot="secondary-actions" href="/app/wizard">
+                    Setup wizard
+                </s-button>
+            ) : null}
 
             <s-paragraph color="subdued">
                 What&apos;s moving on {data?.shop_domain ?? 'your store'} — last 7 days.
@@ -61,35 +74,48 @@ export default function Dashboard() {
             <s-stack direction="block" gap="large">
                 <ConnectionBanner state={connection} phone={phone} loading={overview.isLoading} />
 
-                <s-section>
-                    <s-stack direction="block" gap="base">
-                        <SectionHeading title="Get Herald ready" subtitle="Quick wins to hit before your first live send." />
-                        <s-stack direction="block" gap="small">
-                            <SetupStep
-                                label="Connect WhatsApp Business"
-                                detail={
-                                    connection === 'connected'
-                                        ? `Connected as ${phone ?? 'your number'}.`
-                                        : 'Link your WhatsApp Business API account.'
-                                }
-                                done={connection === 'connected'}
-                                actionLabel={connection === 'connected' ? 'Manage' : 'Connect'}
-                                actionHref="/app/connection"
-                            />
-                            <SetupStep
-                                label="Enable revenue automations"
-                                detail={
-                                    automationsActive > 0
-                                        ? `${automationsActive} live.`
-                                        : 'Send order confirmations, shipping updates and recovery.'
-                                }
-                                done={automationsActive > 0}
-                                actionLabel={automationsActive > 0 ? 'View automations' : 'Enable'}
-                                actionHref="/app/automations"
-                            />
+                {showOnboarding ? (
+                    <s-section>
+                        <s-stack direction="block" gap="base">
+                            <SectionHeading title="Get Herald ready" subtitle="Quick wins to hit before your first live send." />
+                            <s-stack direction="block" gap="small">
+                                <SetupStep
+                                    label="Connect WhatsApp Business"
+                                    detail={
+                                        connection === 'connected'
+                                            ? `Connected as ${phone ?? 'your number'}.`
+                                            : 'Link your WhatsApp Business API account.'
+                                    }
+                                    done={connection === 'connected'}
+                                    actionLabel={connection === 'connected' ? 'Manage' : 'Connect'}
+                                    actionHref="/app/connection"
+                                />
+                                <SetupStep
+                                    label="Enable revenue automations"
+                                    detail={
+                                        automationsActive > 0
+                                            ? `${automationsActive} live.`
+                                            : 'Send order confirmations, shipping updates and recovery.'
+                                    }
+                                    done={automationsActive > 0}
+                                    actionLabel={automationsActive > 0 ? 'View automations' : 'Enable'}
+                                    actionHref="/app/automations"
+                                />
+                                <SetupStep
+                                    label="Send yourself a test"
+                                    detail={
+                                        testSent
+                                            ? 'Test delivered — the pipeline works end to end.'
+                                            : 'Confirm Meta → Herald → your phone in one send.'
+                                    }
+                                    done={testSent}
+                                    actionLabel={testSent ? 'Send again' : 'Send test'}
+                                    onAction={() => setTestOpen(true)}
+                                />
+                            </s-stack>
                         </s-stack>
-                    </s-stack>
-                </s-section>
+                    </s-section>
+                ) : null}
 
                 <div style={tilesGrid}>
                     <StatTile label="Messages sent" value={stats.messagesSent} hint={stats.messagesSent ? 'last 7 days' : 'No data yet'} />
@@ -131,7 +157,7 @@ export default function Dashboard() {
                             }
                         />
                         <RecentActivity
-                            items={activity.data?.data ?? []}
+                            items={activity.data ?? []}
                             loading={activity.isLoading}
                             error={activity.isError}
                         />
@@ -157,13 +183,22 @@ export default function Dashboard() {
                     <s-section>
                         <s-stack direction="block" gap="base">
                             <SectionHeading title="Health" subtitle="Meta &amp; Shopify · live" />
-                            <HealthCard rows={health.data?.rows ?? []} loading={health.isLoading} error={health.isError} />
+                            <HealthCard rows={health.data ?? []} loading={health.isLoading} error={health.isError} />
                         </s-stack>
                     </s-section>
                 </div>
             </s-stack>
 
-            <TestMessageModal open={testOpen} connected={connection === 'connected'} onClose={() => setTestOpen(false)} />
+            <TestMessageModal
+                open={testOpen}
+                connected={connection === 'connected'}
+                onClose={() => {
+                    setTestOpen(false);
+                    // A successful test wrote the connection_test_send event — refresh
+                    // the onboarding status so the "Send yourself a test" step updates.
+                    queryClient.invalidateQueries({ queryKey: ['setup'] });
+                }}
+            />
         </s-page>
     );
 }
@@ -267,12 +302,14 @@ function SetupStep({
     done,
     actionLabel,
     actionHref,
+    onAction,
 }: {
     label: string;
     detail: string;
     done: boolean;
     actionLabel: string;
-    actionHref: string;
+    actionHref?: string;
+    onAction?: () => void;
 }) {
     return (
         <s-stack direction="inline" justifyContent="space-between" alignItems="center" gap="base">
@@ -283,9 +320,15 @@ function SetupStep({
                     <s-text color="subdued">{detail}</s-text>
                 </s-stack>
             </s-stack>
-            <s-button variant={done ? 'tertiary' : 'primary'} href={actionHref}>
-                {actionLabel}
-            </s-button>
+            {actionHref ? (
+                <s-button variant={done ? 'tertiary' : 'primary'} href={actionHref}>
+                    {actionLabel}
+                </s-button>
+            ) : (
+                <s-button variant={done ? 'tertiary' : 'primary'} onClick={onAction}>
+                    {actionLabel}
+                </s-button>
+            )}
         </s-stack>
     );
 }

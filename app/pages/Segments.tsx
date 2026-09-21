@@ -1,6 +1,8 @@
 import { useState, type CSSProperties } from 'react';
 
-import { useSegments, useShop, type Segment } from './segments/api';
+import { useSegments } from '../lib/hooks/useSegments';
+import { useShop } from '../lib/hooks/useShop';
+import { type Segment } from './segments/api';
 import { criteriaLabel } from './segments/format';
 import { CreateSegmentModal } from './segments/CreateSegmentModal';
 import { DeleteSegmentModal } from './segments/DeleteSegmentModal';
@@ -17,12 +19,12 @@ const td: CSSProperties = { padding: '10px', verticalAlign: 'top' };
 export default function Segments() {
     const { data, isLoading, isError } = useSegments();
     const shop = useShop();
-    const currency = shop.data?.shop.currency ?? null;
+    const currency = shop.data?.currency ?? null;
 
     const [createOpen, setCreateOpen] = useState(false);
     const [deleteTarget, setDeleteTarget] = useState<Segment | null>(null);
 
-    const segments = data?.data ?? [];
+    const segments = data ?? [];
 
     return (
         <s-page heading="Segments" inlineSize="large">

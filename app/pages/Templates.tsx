@@ -7,7 +7,8 @@ import { Select } from '../components/Select';
 import { TextInput } from '../components/TextInput';
 import { relTime } from './dashboard/format';
 import { STATUS_META, STATUS_TABS } from './templates/constants';
-import { useConnectionStatus, useSyncTemplates, useTemplates, type ApiTemplate } from './templates/api';
+import { useConnectionStatus } from '../lib/hooks/useConnectionStatus';
+import { useSyncTemplates, useTemplates, type ApiTemplate } from './templates/api';
 import { CreateTemplateModal } from './templates/CreateTemplateModal';
 import { BulkDeleteModal } from './templates/BulkDeleteModal';
 
@@ -49,7 +50,7 @@ export default function Templates() {
     const [createOpen, setCreateOpen] = useState(false);
     const [bulkOpen, setBulkOpen] = useState(false);
 
-    const templates = data?.templates ?? [];
+    const templates = data ?? [];
     const connected = connection.data?.connection?.status === 'connected';
     const rejectedCount = templates.filter((template) => template.status === 'rejected').length;
 

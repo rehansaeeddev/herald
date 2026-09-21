@@ -1,0 +1,120 @@
+/**
+ * Conversations API — one definition of the /conversations + /customers shapes +
+ * functions, mirroring the Inbox controllers/resources (backend). The list and
+ * thread are cursor-paginated; the hooks in pages/inbox/api.ts add the polling.
+ */
+import { api } from '../api';
+
+export interface ApiContact {
+    id: string;
+    wa_id: string;
+    name: string | null;
+    phone: string | null;
+    email: string | null;
+    consent_status: string;
+    opt_in: boolean;
+    opt_in_source: string | null;
+    opt_in_at: string | null;
+    shopify_customer_id: string | null;
+    orders_count: number;
+    total_spend_cents: number;
+    tags: string[];
+    last_message_at: string | null;
+    created_at: string | null;
+}
+
+export interface ApiConversation {
+    id: string;
+    status: string;
+    unread: boolean;
+    window_open: boolean;
+    window_expires_at: string | null;
+    last_message_preview: string | null;
+    last_message_at: string | null;
+    tags: string[];
+    contact?: ApiContact;
+}
+
+export interface ApiMessage {
+    id: string;
+    client_message_id: string | null;
+    direction: 'inbound' | 'outbound' | string;
+    from_bot: boolean;
+    type: string;
+    body: string | null;
+    template_name: string | null;
+    media_id: string | null;
+    media_type: string | null;
+    media_mime: string | null;
+    status: string;
+    error_reason: string | null;
+    wa_message_id: string | null;
+    sent_at: string | null;
+    created_at: string | null;
+}
+
+interface Cursor {
+    meta?: { next_cursor?: string | null };
+}
+
+export interface ListPage extends Cursor {
+    data: ApiConversation[];
+    /** Total unread for the shop — only the "Unread · N" chip. */
+    unread_count?: number;
+}
+
+export interface ThreadPage extends Cursor {
+    data: ApiMessage[];
+    conversation: ApiConversation;
+}
+
+export interface ReplyPayload {
+    type: 'text' | 'template';
+    body?: string;
+    template?: string;
+    language?: string;
+    components?: unknown[];
+    client_message_id: string;
+}
+
+export interface CustomerHit {
+    id: string;
+    name: string;
+    phone: string;
+    orders_count: number;
+}
+
+/** GET /conversations — one page of the conversation list. */
+export function listConversations(filters: { search?: string; unread?: boolean }, cursor: string | undefined, signal?: AbortSignal): Promise<ListPage> {
+    return api.get<ListPage>('/conversations', { params: { search: filters.search, unread: filters.unread, cursor, per_page: 30 }, signal });
+}
+
+/** GET /conversations/{id} — one page of a thread's messages (newest first). */
+export function getThread(id: string, cursor: string | undefined, signal?: AbortSignal): Promise<ThreadPage> {
+    return api.get<ThreadPage>(`/conversations/${id}`, { params: { cursor, per_page: 50 }, signal });
+}
+
+/** POST /conversations/{id}/resolve — close the conversation. */
+export function resolveConversation(id: string): Promise<void> {
+    return api.post(`/conversations/${id}/resolve`).then(() => undefined);
+}
+
+/** POST /conversations/{id}/read — mark it read. */
+export function markConversationRead(id: string): Promise<void> {
+    return api.post(`/conversations/${id}/read`).then(() => undefined);
+}
+
+/** POST /conversations/{id}/opt-in — record the contact's marketing consent. */
+export function setConversationOptIn(id: string, optIn: boolean): Promise<void> {
+    return api.post(`/conversations/${id}/opt-in`, { opt_in: optIn }).then(() => undefined);
+}
+
+/** POST /conversations/{id}/messages — send a reply (JSON, or FormData for media). */
+export function replyToConversation(id: string, payload: ReplyPayload | FormData): Promise<unknown> {
+    return api.post(`/conversations/${id}/messages`, payload);
+}
+
+/** GET /customers/search — Shopify customer search for the New-conversation modal. */
+export function searchCustomers(query: string, signal?: AbortSignal): Promise<{ customers: CustomerHit[]; error?: string }> {
+    return api.get<{ customers: CustomerHit[]; error?: string }>('/customers/search', { params: { q: query }, signal });
+}
