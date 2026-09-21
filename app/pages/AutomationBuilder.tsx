@@ -89,6 +89,7 @@ export default function AutomationBuilder() {
     }
 
     const badge = statusBadge(automation);
+    const isActive = automation.status === 'active';
     const templateList = templates.data ?? [];
     const bodyOf = (n: string) => templateList.find((t) => t.name === n);
     const validSteps = steps.filter((s) => s.template_name);
@@ -100,8 +101,9 @@ export default function AutomationBuilder() {
     async function save() {
         try {
             await update.mutateAsync({
+                // While active the trigger is read-only (changing it needs a pause).
                 name: name.trim() || automation!.name,
-                trigger: trigger ? (trigger as SupportedTrigger) : undefined,
+                trigger: !isActive && trigger ? (trigger as SupportedTrigger) : undefined,
                 steps: validSteps.map((s) => ({ template_name: s.template_name, delay_minutes: s.delay_minutes })),
             });
             toastSuccess('Saved.');
@@ -161,20 +163,29 @@ export default function AutomationBuilder() {
             <s-section heading="Settings">
                 <s-stack direction="block" gap="base">
                     <TextInput label="Name" value={name} onChange={setName} />
-                    <Select
-                        label="When this happens"
-                        value={trigger}
-                        onChange={setTrigger}
-                        options={[
-                            ...(automation.trigger_supported ? [] : [{ value: '', label: 'Choose a supported trigger' }]),
-                            ...SUPPORTED_TRIGGERS.map((t) => ({ value: t, label: TRIGGER_LABELS[t] })),
-                        ]}
-                    />
+                    {isActive ? (
+                        <div>
+                            <s-text fontWeight="bold">When this happens</s-text>
+                            <div style={{ margin: '2px 0' }}><s-text>{TRIGGER_LABELS[automation.trigger] ?? automation.trigger}</s-text></div>
+                            <s-text color="subdued">Turn it off to change the trigger — otherwise messages already queued under it would still send.</s-text>
+                        </div>
+                    ) : (
+                        <Select
+                            label="When this happens"
+                            value={trigger}
+                            onChange={setTrigger}
+                            options={[
+                                ...(automation.trigger_supported ? [] : [{ value: '', label: 'Choose a supported trigger' }]),
+                                ...SUPPORTED_TRIGGERS.map((t) => ({ value: t, label: TRIGGER_LABELS[t] })),
+                            ]}
+                        />
+                    )}
                 </s-stack>
             </s-section>
 
             <s-section heading="Messages">
                 <s-stack direction="block" gap="base">
+                    <s-text color="subdued">Editing messages affects future sends only — anything already queued goes out as scheduled.</s-text>
                     {steps.length === 0 ? <s-text color="subdued">No messages yet. Add the first one below.</s-text> : null}
                     {steps.map((step, i) => {
                         const t = bodyOf(step.template_name);
