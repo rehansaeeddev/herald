@@ -34,6 +34,16 @@
             status: direction === 'inbound' ? 'received' : 'delivered', error_reason: null,
             wa_message_id: 'wamid.' + id, sent_at: over.created_at ?? ago(10), created_at: ago(10), ...over,
         });
+        // Carts & orders builders — an abandoned checkout row and an order row.
+        const checkout = (id, name, phone, wa_id, over = {}) => ({
+            id, customer_name: name, phone, wa_id, line_items: [{ title: 'Lawn suit', quantity: 1 }],
+            total_cents: 45000, currency: 'PKR', abandoned_at: ago(120), contacted: false, status: 'open', ...over,
+        });
+        const order = (id, order_number, over = {}) => ({
+            id, order_number, customer_name: 'Customer ' + id, phone: '+92 300 0000000', wa_id: '923000000000',
+            total_cents: 60000, currency: 'PKR', financial_status: 'paid', fulfillment_status: null,
+            is_cod: false, cod_status: 'none', processed_at: ago(180), ...over,
+        });
         // Automations — an active one with real funnel counts, a paused one, and one
         // stuck on an unsupported trigger (renders "Trigger not available yet").
         const AUTO1 = { id: 1, name: 'Order confirmation', category: 'transactional', trigger: 'order_placed', trigger_supported: true, status: 'active', config: {}, sent_count: 320, delivered_count: 300, read_count: 210, last_sent_at: ago(60), steps: [{ id: 1, position: 1, template_name: 'order_confirmation', delay_minutes: 0, body: null }], updated_at: ago(120) };
@@ -86,6 +96,27 @@
             'GET /api/herald/campaigns/1': { id: 1, name: 'Eid sale · 20% off', status: 'sent', segment_id: 1, template_name: 'order_confirmation', template_language: 'en_US', template_variables: { first_name: { source: 'contact_field', field: 'first_name' }, order_number: { source: 'fixed', value: 'EID20' } }, variable_fallback: 'there', scheduled_at: null, sent_at: ago(1440), updated_at: ago(1440), recipient_count: 128, sent_count: 120, delivered_count: 96, replied_count: 12 },
             'GET /api/herald/campaigns/2': { id: 2, name: 'Weekend flash sale', status: 'scheduled', segment_id: null, template_name: 'order_confirmation', template_language: 'en_US', template_variables: { first_name: { source: 'contact_field', field: 'first_name' }, order_number: { source: 'fixed', value: 'SALE' } }, variable_fallback: 'there', scheduled_at: ago(-2880), sent_at: null, updated_at: ago(120), recipient_count: 640, sent_count: 0, delivered_count: 0, replied_count: 0 },
             'GET /api/herald/campaigns/3': { id: 3, name: 'New arrivals', status: 'draft', segment_id: 1, template_name: null, template_language: null, template_variables: null, variable_fallback: null, scheduled_at: null, sent_at: null, updated_at: ago(30), recipient_count: 128, sent_count: 0, delivered_count: 0, replied_count: 0 },
+            // Carts & orders (item 36). One checkout with no phone (Message disabled),
+            // one already contacted ("Reminder sent"). COD tab covers every status +
+            // a no-phone order (Request-confirmation disabled).
+            'GET /api/herald/commerce/metrics': { window_days: 3, currency: 'PKR', recovered_revenue_cents: 189000, recovered_count: 4, recovery_rate: 38, cod_confirmation_rate: 72, cod_waiting: 3, missing_phone: 5, counts: { abandoned: 3, orders: 4, cod: 4 } },
+            'GET /api/herald/commerce/checkouts': { data: [
+                checkout(1, 'Ali Ahmed', '+92 300 1112222', '923001112222', { line_items: [{ title: 'Kurta', quantity: 2 }, { title: 'Cap', quantity: 1 }], total_cents: 45000, abandoned_at: ago(120) }),
+                checkout(2, null, null, null, { line_items: [{ title: 'Lawn suit', quantity: 1 }], total_cents: 32000, abandoned_at: ago(600) }),
+                checkout(3, 'Sara Khan', '+92 301 3334444', '923013334444', { total_cents: 78000, abandoned_at: ago(2000), contacted: true }),
+            ], meta: { next_cursor: null } },
+            'GET /api/herald/commerce/orders': { data: [
+                order(1, '#1042', { fulfillment_status: 'fulfilled', total_cents: 120000 }),
+                order(2, '#1043', { is_cod: true, cod_status: 'pending', financial_status: 'pending', total_cents: 56000 }),
+                order(3, '#1044', { is_cod: true, cod_status: 'confirmed', financial_status: 'pending', total_cents: 34000 }),
+                order(4, '#1045', { financial_status: 'pending', total_cents: 21000 }),
+            ], meta: { next_cursor: null } },
+            'GET /api/herald/commerce/orders?cod=1': { data: [
+                order(2, '#1043', { is_cod: true, cod_status: 'pending', financial_status: 'pending', total_cents: 56000 }),
+                order(3, '#1044', { is_cod: true, cod_status: 'confirmed', financial_status: 'pending', total_cents: 34000 }),
+                order(5, '#1046', { is_cod: true, cod_status: 'declined', financial_status: 'pending', total_cents: 18000 }),
+                order(6, '#1047', { is_cod: true, cod_status: 'pending', financial_status: 'pending', wa_id: null, phone: null, total_cents: 27000 }),
+            ], meta: { next_cursor: null } },
         };
 
         const nativeFetch = window.fetch.bind(window);
@@ -94,8 +125,12 @@
             const method = ((init && init.method) || (typeof input !== 'string' && input.method) || 'GET').toUpperCase();
             const path = raw.replace(/^https?:\/\/[^/]+/, '').split('?')[0];
             if (!path.startsWith('/api/herald')) return nativeFetch(input, init);
-            const body = FIXTURES[`${method} ${path}`] ?? (method === 'GET' ? {} : { ok: true });
-            const status = method === 'POST' && !FIXTURES[`${method} ${path}`] ? 201 : 200;
+            // The Carts page hits /commerce/orders twice (all vs COD); let ?cod=1
+            // pick the COD fixture. Everything else matches on method + path only.
+            let key = `${method} ${path}`;
+            if (path === '/api/herald/commerce/orders' && /[?&]cod=1(&|$)/.test(raw)) key += '?cod=1';
+            const body = FIXTURES[key] ?? FIXTURES[`${method} ${path}`] ?? (method === 'GET' ? {} : { ok: true });
+            const status = method === 'POST' && !FIXTURES[key] && !FIXTURES[`${method} ${path}`] ? 201 : 200;
             return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
         };
     </script>
