@@ -1,77 +1,31 @@
 /**
- * Inbox data layer — types matching the backend resources, and TanStack hooks
- * over the item-37 API wrapper.
+ * Inbox data layer — TanStack hooks over the conversation endpoints.
  *
  * Polling is visibility-gated: `refetchInterval` timers pause when the tab is
  * hidden (queryClient sets `refetchIntervalInBackground: false`), so a merchant
  * who leaves this tab open all day isn't hammering session tokens. The list
- * polls slower than the open thread.
+ * polls slower than the open thread. Shapes live in lib/endpoints/conversations.ts.
  */
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
-import { api } from '../../lib/api';
+import {
+    getThread,
+    listConversations,
+    markConversationRead,
+    replyToConversation,
+    resolveConversation,
+    searchCustomers,
+    setConversationOptIn,
+    type ApiContact,
+    type ReplyPayload,
+} from '../../lib/endpoints/conversations';
 import { listTemplates } from '../../lib/endpoints/templates';
 
-export interface ApiContact {
-    id: string;
-    wa_id: string;
-    name: string | null;
-    phone: string | null;
-    email: string | null;
-    consent_status: string;
-    opt_in: boolean;
-    opt_in_source: string | null;
-    opt_in_at: string | null;
-    shopify_customer_id: string | null;
-    orders_count: number;
-    total_spend_cents: number;
-    tags: string[];
-    last_message_at: string | null;
-    created_at: string | null;
-}
+export type { ApiContact, ApiConversation, ApiMessage, ListPage, ThreadPage, ReplyPayload, CustomerHit } from '../../lib/endpoints/conversations';
 
-export interface ApiConversation {
-    id: string;
-    status: string;
-    unread: boolean;
-    window_open: boolean;
-    window_expires_at: string | null;
-    last_message_preview: string | null;
-    last_message_at: string | null;
-    tags: string[];
-    contact?: ApiContact;
-}
-
-export interface ApiMessage {
-    id: string;
-    client_message_id: string | null;
-    direction: 'inbound' | 'outbound' | string;
-    from_bot: boolean;
-    type: string;
-    body: string | null;
-    template_name: string | null;
-    media_id: string | null;
-    media_type: string | null;
-    media_mime: string | null;
-    status: string;
-    error_reason: string | null;
-    wa_message_id: string | null;
-    sent_at: string | null;
-    created_at: string | null;
-}
-
-interface Cursor {
-    meta?: { next_cursor?: string | null };
-}
-interface ListPage extends Cursor {
-    data: ApiConversation[];
-    /** Total unread for the shop — only the "Unread · N" chip (see backend). */
-    unread_count?: number;
-}
-interface ThreadPage extends Cursor {
-    data: ApiMessage[];
-    conversation: ApiConversation;
-}
+// Template shape lives in one place (lib/endpoints/templates.ts). The picker
+// reads a subset of `Template`; these aliases keep its existing import sites.
+export type { Template as ApiTemplate, TemplateSendSpec } from '../../lib/endpoints/templates';
 
 const LIST_POLL_MS = 30_000;
 const THREAD_POLL_MS = 10_000;
@@ -85,11 +39,7 @@ export interface ListFilters {
 export function useConversations(filters: ListFilters) {
     return useInfiniteQuery({
         queryKey: ['conversations', filters],
-        queryFn: ({ pageParam, signal }) =>
-            api.get<ListPage>('/conversations', {
-                params: { search: filters.search, unread: filters.unread, cursor: pageParam, per_page: 30 },
-                signal,
-            }),
+        queryFn: ({ pageParam, signal }) => listConversations(filters, pageParam, signal),
         initialPageParam: undefined as string | undefined,
         getNextPageParam: (last) => last.meta?.next_cursor ?? undefined,
         refetchInterval: LIST_POLL_MS,
@@ -100,11 +50,7 @@ export function useThread(conversationId: string | null) {
     return useInfiniteQuery({
         queryKey: ['thread', conversationId],
         enabled: conversationId !== null,
-        queryFn: ({ pageParam, signal }) =>
-            api.get<ThreadPage>(`/conversations/${conversationId}`, {
-                params: { cursor: pageParam, per_page: 50 },
-                signal,
-            }),
+        queryFn: ({ pageParam, signal }) => getThread(conversationId as string, pageParam, signal),
         initialPageParam: undefined as string | undefined,
         // Messages come newest-first; the next cursor walks OLDER.
         getNextPageParam: (last) => last.meta?.next_cursor ?? undefined,
@@ -115,7 +61,7 @@ export function useThread(conversationId: string | null) {
 export function useResolve() {
     const queryClient = useQueryClient();
     return useMutation({
-        mutationFn: (id: string) => api.post(`/conversations/${id}/resolve`),
+        mutationFn: (id: string) => resolveConversation(id),
         onSuccess: () => queryClient.invalidateQueries({ queryKey: ['conversations'] }),
     });
 }
@@ -123,7 +69,7 @@ export function useResolve() {
 export function useMarkRead() {
     const queryClient = useQueryClient();
     return useMutation({
-        mutationFn: (id: string) => api.post(`/conversations/${id}/read`),
+        mutationFn: (id: string) => markConversationRead(id),
         onSuccess: () => queryClient.invalidateQueries({ queryKey: ['conversations'] }),
     });
 }
@@ -131,39 +77,17 @@ export function useMarkRead() {
 export function useOptIn() {
     const queryClient = useQueryClient();
     return useMutation({
-        mutationFn: (vars: { id: string; optIn: boolean }) =>
-            api.post(`/conversations/${vars.id}/opt-in`, { opt_in: vars.optIn }),
+        mutationFn: (vars: { id: string; optIn: boolean }) => setConversationOptIn(vars.id, vars.optIn),
         onSuccess: (_result, vars) => queryClient.invalidateQueries({ queryKey: ['thread', vars.id] }),
     });
-}
-
-export interface ReplyPayload {
-    type: 'text' | 'template';
-    body?: string;
-    template?: string;
-    language?: string;
-    components?: unknown[];
-    client_message_id: string;
 }
 
 /** Send a reply (text/template as JSON, media as FormData); the caller manages
  * the optimistic bubble + retry. */
 export function useReply() {
     return useMutation({
-        mutationFn: (vars: { id: string; payload: ReplyPayload | FormData }) =>
-            api.post(`/conversations/${vars.id}/messages`, vars.payload),
+        mutationFn: (vars: { id: string; payload: ReplyPayload | FormData }) => replyToConversation(vars.id, vars.payload),
     });
-}
-
-// Template shape lives in one place (lib/endpoints/templates.ts). The picker
-// reads a subset of `Template`; these aliases keep its existing import sites.
-export type { Template as ApiTemplate, TemplateSendSpec } from '../../lib/endpoints/templates';
-
-export interface CustomerHit {
-    id: string;
-    name: string;
-    phone: string;
-    orders_count: number;
 }
 
 /** Shopify customer search for the New-conversation modal (>= 3 chars). */
@@ -171,8 +95,7 @@ export function useCustomerSearch(query: string) {
     return useQuery({
         queryKey: ['customer-search', query],
         enabled: query.length >= 3,
-        queryFn: ({ signal }) =>
-            api.get<{ customers: CustomerHit[]; error?: string }>('/customers/search', { params: { q: query }, signal }),
+        queryFn: ({ signal }) => searchCustomers(query, signal),
         staleTime: 30_000,
     });
 }
