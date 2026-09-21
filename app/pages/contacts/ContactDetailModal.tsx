@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react';
 
-import { api, ApiError } from '../../lib/api';
+import { ApiError } from '../../lib/api';
+import { exportContact } from '../../lib/endpoints/contacts';
 import { toastError, toastSuccess } from '../../lib/toast';
 import { formatMoney } from '../../lib/money';
 import { Modal } from '../../components/Modal';
@@ -14,7 +15,7 @@ export function ContactDetailModal({ contact, currency, onClose }: { contact: Co
         if (!contact) return;
         setExporting(true);
         try {
-            const data = await api.get<unknown>(`/contacts/${contact.id}/export`);
+            const data = await exportContact(contact.id);
             const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
             const url = URL.createObjectURL(blob);
             const link = document.createElement('a');

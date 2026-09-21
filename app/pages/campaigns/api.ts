@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
-import { api } from '../../lib/api';
 import { queryClient } from '../../lib/queryClient';
+import { listContacts } from '../../lib/endpoints/contacts';
 import {
     cancelCampaign,
     createCampaign,
@@ -100,9 +100,7 @@ export function useSampleRecipient(segmentId: number | null, enabled: boolean) {
         queryFn: () =>
             segmentId
                 ? listSegmentMembers(segmentId)
-                : api
-                      .get<{ data: Array<{ name: string | null }> }>('/contacts', { params: { consent: 'subscribed', per_page: 1 } })
-                      .then((r) => r.data ?? []),
+                : listContacts({ consent: 'subscribed', per_page: 1 }).then((p) => p.data ?? []),
         select: (rows) => rows[0] ?? null,
         staleTime: 60_000,
     });

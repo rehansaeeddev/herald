@@ -30,7 +30,7 @@ export function ImportContactsModal({
     const [confirmConsent, setConfirmConsent] = useState(false);
     const start = useImportContacts();
     const status = useImportStatus(open ? importId : null);
-    const report = status.data?.import;
+    const report = status.data;
 
     async function submit() {
         const file = fileRef.current?.files?.[0];
@@ -43,7 +43,7 @@ export function ImportContactsModal({
         if (confirmConsent) form.append('confirm_consent', '1');
         try {
             const result = await start.mutateAsync(form);
-            onStarted(result.import.id);
+            onStarted(result.id);
         } catch (error) {
             toastError(error instanceof ApiError ? error.message : 'Couldn’t start the import.');
         }
