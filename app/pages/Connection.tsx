@@ -1,24 +1,12 @@
 import { useRef } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
-import { api, ApiError, newIdempotencyKey } from '../lib/api';
+import { ApiError, newIdempotencyKey } from '../lib/api';
+import { connectEmbedded, disconnectWhatsApp, getConnection, sendTestMessage } from '../lib/endpoints/connection';
 import { clearReauth } from '../lib/reauth';
 import { toastError, toastSuccess } from '../lib/toast';
 import { ConnectionStatusBadge } from '../components/ConnectionStatusBadge';
 import { EmbeddedSignupButton } from '../components/EmbeddedSignupButton';
-
-interface Connection {
-    status: string;
-    phone_number_id: string | null;
-    waba_id: string | null;
-    phone_number: string | null;
-    has_token?: boolean;
-}
-
-interface ConnectionResponse {
-    connection: Connection | null;
-    signup: { app_id: string | null; config_id: string | null };
-}
 
 interface SignupResult {
     code?: string;
@@ -37,13 +25,13 @@ export default function ConnectionPage() {
 
     const { data, isLoading, isError, error } = useQuery({
         queryKey: CONNECTION_KEY,
-        queryFn: () => api.get<ConnectionResponse>('/whatsapp/connection'),
+        queryFn: () => getConnection(),
     });
 
     const invalidate = () => queryClient.invalidateQueries({ queryKey: CONNECTION_KEY });
 
     const disconnect = useMutation({
-        mutationFn: () => api.del('/whatsapp/connection'),
+        mutationFn: () => disconnectWhatsApp(),
         onSuccess: () => {
             invalidate();
             toastSuccess('Disconnected. You can connect a different number now.');
@@ -52,14 +40,14 @@ export default function ConnectionPage() {
     });
 
     const testMessage = useMutation({
-        mutationFn: (vars: { to: string; client_message_id: string }) => api.post('/whatsapp/test-message', vars),
+        mutationFn: (vars: { to: string; client_message_id: string }) => sendTestMessage(vars),
         onSuccess: (_result, vars) => toastSuccess(`Test message sent to ${vars.to}.`),
         onError: (e) => toastError(e instanceof ApiError ? e.message : 'Send failed.'),
     });
 
     const exchange = useMutation({
         mutationFn: (vars: { code: string; phone_number_id?: string; waba_id?: string; coexistence?: boolean }) =>
-            api.post('/whatsapp/connect/embedded', vars),
+            connectEmbedded(vars),
         onSuccess: () => {
             clearReauth();
             invalidate();

@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
-import { api } from '../../lib/api';
+import { getConnection } from '../../lib/endpoints/connection';
 import {
     createTemplate,
     deleteTemplate,
@@ -79,7 +79,7 @@ export function useTestSend(id: string) {
 export function useConnectionStatus() {
     return useQuery({
         queryKey: ['connection'],
-        queryFn: () => api.get<{ connection: { status: string } | null }>('/whatsapp/connection'),
+        queryFn: () => getConnection(),
     });
 }
 

@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 
-import { api, ApiError, newIdempotencyKey } from '../../lib/api';
+import { ApiError, newIdempotencyKey } from '../../lib/api';
+import { sendTestMessage } from '../../lib/endpoints/connection';
 import { toastError, toastSuccess } from '../../lib/toast';
 import { Modal } from '../../components/Modal';
 import { TextInput } from '../../components/TextInput';
@@ -30,7 +31,7 @@ export function TestMessageModal({
     const [to, setTo] = useState('');
 
     const send = useMutation({
-        mutationFn: (vars: { to: string; client_message_id: string }) => api.post('/whatsapp/test-message', vars),
+        mutationFn: (vars: { to: string; client_message_id: string }) => sendTestMessage(vars),
         onSuccess: (_result, vars) => {
             toastSuccess(`Test message sent to ${vars.to}.`);
             setTo('');
