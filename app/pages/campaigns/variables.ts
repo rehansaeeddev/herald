@@ -1,30 +1,25 @@
 import type { TemplateSendSpec } from '../inbox/api';
+import type { ContactField, VarMapping, VariableMap } from '../../lib/endpoints/campaigns';
 
 /**
  * Client-side mirror of the backend's campaign variable rules
  * (app/Services/Commerce/CampaignVariables.php + CampaignController). Kept in
  * sync so the send modal rejects the same things the server would — the server
  * stays the authority, this just spares the round-trip and shows a live preview.
+ * The mapping types (VariableMap etc.) live with the campaign API shape.
  */
+
+// Re-exported so this page's components keep importing them from here.
+export type { ContactField, VarMapping, VariableMap };
 
 const MEDIA_HEADERS = ['IMAGE', 'VIDEO', 'DOCUMENT'];
 
 /** The contact-derived sources a variable may map to (labels for the picker). */
-export const CONTACT_FIELDS = [
+export const CONTACT_FIELDS: { value: ContactField; label: string }[] = [
     { value: 'first_name', label: 'Contact first name' },
     { value: 'full_name', label: 'Contact full name' },
     { value: 'shop_name', label: 'Store name' },
-] as const;
-
-export type ContactField = (typeof CONTACT_FIELDS)[number]['value'];
-
-export interface VarMapping {
-    source: 'contact_field' | 'fixed';
-    field?: ContactField;
-    value?: string;
-}
-
-export type VariableMap = Record<string, VarMapping>;
+];
 
 export const MAX_FIXED_LENGTH = 200;
 export const DEFAULT_FALLBACK = 'there';
