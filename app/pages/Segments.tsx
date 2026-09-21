@@ -22,7 +22,7 @@ export default function Segments() {
     const [createOpen, setCreateOpen] = useState(false);
     const [deleteTarget, setDeleteTarget] = useState<Segment | null>(null);
 
-    const segments = data?.data ?? [];
+    const segments = data ?? [];
 
     return (
         <s-page heading="Segments" inlineSize="large">

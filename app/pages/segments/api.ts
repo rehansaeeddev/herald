@@ -1,28 +1,15 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
-import { api } from '../../lib/api';
+import { createSegment, deleteSegment, listSegments, type CreateCriteria } from '../../lib/endpoints/segments';
 import { getShop } from '../../lib/endpoints/shop';
-import type { Criteria } from './format';
 
-export interface Segment {
-    id: number;
-    name: string;
-    criteria: Criteria;
-    is_system: boolean;
-    member_count: number;
-    used_by_campaigns: string[];
-}
-
-export interface CreateCriteria {
-    min_orders?: number;
-    min_spend?: string; // major-unit decimal; the backend converts with the shop currency
-    tag?: string;
-}
+// Shapes live in lib/endpoints/segments.ts; re-exported for this page's imports.
+export type { Segment, Criteria, CreateCriteria } from '../../lib/endpoints/segments';
 
 export function useSegments() {
     return useQuery({
         queryKey: ['segments'],
-        queryFn: () => api.get<{ data: Segment[] }>('/segments'),
+        queryFn: () => listSegments(),
     });
 }
 
@@ -37,7 +24,7 @@ export function useShop() {
 export function useCreateSegment() {
     const queryClient = useQueryClient();
     return useMutation({
-        mutationFn: (input: { name: string; criteria: CreateCriteria }) => api.post('/segments', input),
+        mutationFn: (input: { name: string; criteria: CreateCriteria }) => createSegment(input),
         onSuccess: () => queryClient.invalidateQueries({ queryKey: ['segments'] }),
     });
 }
@@ -45,7 +32,7 @@ export function useCreateSegment() {
 export function useDeleteSegment() {
     const queryClient = useQueryClient();
     return useMutation({
-        mutationFn: (id: number) => api.del(`/segments/${id}`),
+        mutationFn: (id: number) => deleteSegment(id),
         onSuccess: () => queryClient.invalidateQueries({ queryKey: ['segments'] }),
     });
 }

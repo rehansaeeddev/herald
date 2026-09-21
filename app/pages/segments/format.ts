@@ -1,10 +1,7 @@
 import { formatMoney } from '../../lib/money';
+import type { Criteria } from '../../lib/endpoints/segments';
 
-export interface Criteria {
-    min_orders?: number;
-    min_spend_cents?: number;
-    tag?: string;
-}
+export type { Criteria };
 
 /** A compact, currency-aware summary of a segment's criteria, or "All opted-in". */
 export function criteriaLabel(criteria: Criteria, currency: string | null): string {
