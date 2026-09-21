@@ -89,6 +89,19 @@
             'PUT /api/herald/settings': { connected: true, messaging: { allow_utility: true, allow_marketing: true, require_opt_in: true, quiet_hours: '22:00-08:00' } },
             // Analytics (item 52) — 30 days of sample series (query ignored by the mock).
             'GET /api/herald/analytics': analytics(30),
+            // Billing (item 49) — SAMPLE plans so the card UI is reviewable; the real
+            // config ships empty (page then shows "Plans aren't available yet").
+            'GET /api/herald/billing': {
+                plans: [
+                    { key: 'starter', name: 'Starter', amount: 9, currency: 'USD', interval: 'EVERY_30_DAYS', trial_days: 0, conversation_limit: 200 },
+                    { key: 'growth', name: 'Growth', amount: 29, currency: 'USD', interval: 'EVERY_30_DAYS', trial_days: 7, conversation_limit: 1000 },
+                    { key: 'scale', name: 'Scale', amount: 99, currency: 'USD', interval: 'EVERY_30_DAYS', trial_days: 0, conversation_limit: 5000 },
+                ],
+                current: { plan: 'growth', status: 'active' },
+                usage: { conversations_this_month: 612 },
+                test: true,
+            },
+            'POST /api/herald/billing/subscribe': { confirmation_url: '#/billing' },
             // Inbox: two conversations — c1 has an OPEN 24h window (free-text composer),
             // c2's window has CLOSED (the composer becomes the template picker — the only
             // re-engagement path). Both threads are fixtured below so #/inbox is reviewable.

@@ -22,6 +22,7 @@ import Analytics from './pages/Analytics';
 import Templates from './pages/Templates';
 import TemplateEditor from './pages/TemplateEditor';
 import Settings from './pages/Settings';
+import Billing from './pages/Billing';
 import Wizard from './pages/Wizard';
 import NotFound from './pages/NotFound';
 
@@ -53,6 +54,7 @@ const router = createBrowserRouter(
                 { path: 'templates', element: <Templates /> },
                 { path: 'templates/:id', element: <TemplateEditor /> },
                 { path: 'settings', element: <Settings /> },
+                { path: 'billing', element: <Billing /> },
                 { path: 'wizard', element: <Wizard /> },
                 { path: '*', element: <NotFound /> },
             ],
