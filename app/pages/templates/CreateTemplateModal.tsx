@@ -57,7 +57,7 @@ export function CreateTemplateModal({ open, onClose }: { open: boolean; onClose:
         if (bodyHasVariables(fields.body)) {
             // Save the draft, then hand off to the editor to add the examples Meta needs.
             try {
-                const { template } = await create.mutateAsync({ ...fields, name });
+                const template = await create.mutateAsync({ ...fields, name });
                 toastSuccess('Saved as a draft — add an example for each variable, then submit.');
                 close();
                 navigate(`/templates/${template.id}?needs=examples`);

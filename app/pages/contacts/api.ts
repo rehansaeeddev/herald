@@ -1,6 +1,7 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { api } from '../../lib/api';
+import { getShop } from '../../lib/endpoints/shop';
 
 export type ConsentStatus = 'subscribed' | 'unsubscribed' | 'none';
 
@@ -66,7 +67,7 @@ export interface ContactFilters {
 export function useShop() {
     return useQuery({
         queryKey: ['shop'],
-        queryFn: () => api.get<{ shop: { currency: string | null } }>('/shop'),
+        queryFn: () => getShop(),
     });
 }
 

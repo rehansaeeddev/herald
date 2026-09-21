@@ -49,7 +49,7 @@ export default function Templates() {
     const [createOpen, setCreateOpen] = useState(false);
     const [bulkOpen, setBulkOpen] = useState(false);
 
-    const templates = data?.templates ?? [];
+    const templates = data ?? [];
     const connected = connection.data?.connection?.status === 'connected';
     const rejectedCount = templates.filter((template) => template.status === 'rejected').length;
 

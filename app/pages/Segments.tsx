@@ -17,7 +17,7 @@ const td: CSSProperties = { padding: '10px', verticalAlign: 'top' };
 export default function Segments() {
     const { data, isLoading, isError } = useSegments();
     const shop = useShop();
-    const currency = shop.data?.shop.currency ?? null;
+    const currency = shop.data?.currency ?? null;
 
     const [createOpen, setCreateOpen] = useState(false);
     const [deleteTarget, setDeleteTarget] = useState<Segment | null>(null);

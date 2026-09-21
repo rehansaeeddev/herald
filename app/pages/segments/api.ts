@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { api } from '../../lib/api';
+import { getShop } from '../../lib/endpoints/shop';
 import type { Criteria } from './format';
 
 export interface Segment {
@@ -29,7 +30,7 @@ export function useSegments() {
 export function useShop() {
     return useQuery({
         queryKey: ['shop'],
-        queryFn: () => api.get<{ shop: { currency: string | null; name?: string; domain: string } }>('/shop'),
+        queryFn: () => getShop(),
     });
 }
 

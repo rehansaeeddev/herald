@@ -2,22 +2,12 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { api } from '../../lib/api';
 import { queryClient } from '../../lib/queryClient';
-import type { TemplateSendSpec } from '../inbox/api';
+import { listTemplates, type Template } from '../../lib/endpoints/templates';
+import { getShop } from '../../lib/endpoints/shop';
 import { campaignSendable, type VariableMap } from './variables';
 
-/** The template fields the send modal needs — a superset of the inbox/list types. */
-export interface SendableTemplate {
-    id: number;
-    name: string;
-    language: string;
-    status: string;
-    body: string;
-    footer: string | null;
-    buttons: Array<{ type: string; text: string; value?: string }>;
-    sample_values: Record<string, string>;
-    send_spec: TemplateSendSpec;
-    can_send: boolean;
-}
+/** The template fields the send modal needs — a view of the canonical Template. */
+export type SendableTemplate = Template;
 
 export type CampaignStatus = 'draft' | 'scheduled' | 'sending' | 'sent' | 'cancelled' | 'failed';
 
@@ -94,8 +84,7 @@ export function useCampaign(id: string) {
 export function useShop() {
     return useQuery({
         queryKey: ['shop'],
-        queryFn: () => api.get<{ shop: { name: string | null; domain: string } }>('/shop'),
-        select: (response) => response.shop,
+        queryFn: () => getShop(),
     });
 }
 
@@ -116,8 +105,8 @@ export function useSegments() {
 export function useSendableTemplates() {
     return useQuery({
         queryKey: ['templates', 'campaign-sendable'],
-        queryFn: () => api.get<{ templates: SendableTemplate[] }>('/templates', { params: { per_page: 100 } }),
-        select: (response) => response.templates.filter((t) => t.can_send && campaignSendable(t.send_spec)),
+        queryFn: () => listTemplates({ per_page: 100 }),
+        select: (templates) => templates.filter((t) => t.can_send && campaignSendable(t.send_spec)),
         staleTime: 60_000,
     });
 }

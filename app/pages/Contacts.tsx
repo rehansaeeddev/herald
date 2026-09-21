@@ -44,7 +44,7 @@ export default function Contacts() {
     const navigate = useNavigate();
     const stats = useContactStats();
     const shop = useShop();
-    const currency = shop.data?.shop.currency ?? null;
+    const currency = shop.data?.currency ?? null;
 
     const [tab, setTab] = useState(0);
     const [query, setQuery] = useState('');
