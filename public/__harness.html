@@ -66,6 +66,10 @@
             // Setup wizard (item 37): connected + automations on, test not yet sent
             // — so #/wizard shows step 3 pending and the Dashboard nudge still shows.
             'GET /api/herald/setup/status': { connected: true, automations_active: 2, test_sent: false, dismissed_at: null },
+            // Settings (item 51) — messaging policy. PUT echoes a valid shape so the
+            // harness Save doesn't corrupt the cache (it can't reflect the toggles).
+            'GET /api/herald/settings': { connected: true, messaging: { allow_utility: true, allow_marketing: true, require_opt_in: true, quiet_hours: '22:00-08:00' } },
+            'PUT /api/herald/settings': { connected: true, messaging: { allow_utility: true, allow_marketing: true, require_opt_in: true, quiet_hours: '22:00-08:00' } },
             // Inbox: two conversations — c1 has an OPEN 24h window (free-text composer),
             // c2's window has CLOSED (the composer becomes the template picker — the only
             // re-engagement path). Both threads are fixtured below so #/inbox is reviewable.
