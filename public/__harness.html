@@ -63,6 +63,9 @@
             'GET /api/herald/dashboard/metrics': { range: { from: '', to: '' }, conversations: { total: 40, unread: 3, open: 9 }, messages: { sent: 180, delivered: 720, read: 260, failed: 20, inbound: 190 } },
             'GET /api/herald/dashboard/health': { rows: [{ key: 'meta_cloud_api', label: 'Meta Cloud API', value: 'Live', tone: 'success' }, { key: 'shopify_webhooks', label: 'Shopify webhooks', value: 'Last event 8m ago', tone: 'success' }, { key: 'send_queue', label: 'Send queue', value: 'Clear', tone: 'success' }, { key: 'template_drafts', label: 'Template drafts', value: '1 draft', tone: 'attention' }, { key: 'access_token', label: 'Access token', value: 'renews Nov 17', tone: 'success' }] },
             'GET /api/herald/activity': { data: [{ id: '1', category: 'send', tone: 'success', text: 'Order confirmation delivered', created_at: ago(5) }, { id: '2', category: 'reply', tone: 'info', text: 'New customer reply received', created_at: ago(30) }] },
+            // Setup wizard (item 37): connected + automations on, test not yet sent
+            // — so #/wizard shows step 3 pending and the Dashboard nudge still shows.
+            'GET /api/herald/setup/status': { connected: true, automations_active: 2, test_sent: false, dismissed_at: null },
             // Inbox: two conversations — c1 has an OPEN 24h window (free-text composer),
             // c2's window has CLOSED (the composer becomes the template picker — the only
             // re-engagement path). Both threads are fixtured below so #/inbox is reviewable.
