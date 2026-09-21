@@ -44,6 +44,23 @@
             total_cents: 60000, currency: 'PKR', financial_status: 'paid', fulfillment_status: null,
             is_cod: false, cod_status: 'none', processed_at: ago(180), ...over,
         });
+        // Analytics — n days of deterministic sample series (a mock, not real data).
+        const analytics = (n) => {
+            const series = [];
+            const totals = { sent: 0, delivered: 0, read: 0, inbound: 0, carts_recovered: 0 };
+            for (let i = n - 1; i >= 0; i--) {
+                const date = new Date(Date.now() - i * 86400000).toISOString().slice(0, 10);
+                const sent = 24 + Math.round(14 * (1 + Math.sin(i / 3)));
+                const delivered = Math.round(sent * 0.92);
+                const read = Math.round(delivered * 0.6);
+                const inbound = Math.round(sent * 0.18);
+                const carts_recovered = i % 5 === 0 ? 2 : 0;
+                series.push({ date, sent, delivered, read, inbound, carts_recovered });
+                totals.sent += sent; totals.delivered += delivered; totals.read += read;
+                totals.inbound += inbound; totals.carts_recovered += carts_recovered;
+            }
+            return { range_days: n, timezone: 'Asia/Karachi', has_data: true, totals, series };
+        };
         // Automations — an active one with real funnel counts, a paused one, and one
         // stuck on an unsupported trigger (renders "Trigger not available yet").
         const AUTO1 = { id: 1, name: 'Order confirmation', category: 'transactional', trigger: 'order_placed', trigger_supported: true, status: 'active', config: {}, sent_count: 320, delivered_count: 300, read_count: 210, last_sent_at: ago(60), steps: [{ id: 1, position: 1, template_name: 'order_confirmation', delay_minutes: 0, body: null }], updated_at: ago(120) };
@@ -70,6 +87,8 @@
             // harness Save doesn't corrupt the cache (it can't reflect the toggles).
             'GET /api/herald/settings': { connected: true, messaging: { allow_utility: true, allow_marketing: true, require_opt_in: true, quiet_hours: '22:00-08:00' } },
             'PUT /api/herald/settings': { connected: true, messaging: { allow_utility: true, allow_marketing: true, require_opt_in: true, quiet_hours: '22:00-08:00' } },
+            // Analytics (item 52) — 30 days of sample series (query ignored by the mock).
+            'GET /api/herald/analytics': analytics(30),
             // Inbox: two conversations — c1 has an OPEN 24h window (free-text composer),
             // c2's window has CLOSED (the composer becomes the template picker — the only
             // re-engagement path). Both threads are fixtured below so #/inbox is reviewable.

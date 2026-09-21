@@ -18,6 +18,7 @@ import AutomationBuilder from './pages/AutomationBuilder';
 import Campaigns from './pages/Campaigns';
 import CampaignDetail from './pages/CampaignDetail';
 import Segments from './pages/Segments';
+import Analytics from './pages/Analytics';
 import Templates from './pages/Templates';
 import TemplateEditor from './pages/TemplateEditor';
 import Settings from './pages/Settings';
@@ -48,6 +49,7 @@ const router = createBrowserRouter(
                 { path: 'campaigns', element: <Campaigns /> },
                 { path: 'campaigns/:id', element: <CampaignDetail /> },
                 { path: 'segments', element: <Segments /> },
+                { path: 'analytics', element: <Analytics /> },
                 { path: 'templates', element: <Templates /> },
                 { path: 'templates/:id', element: <TemplateEditor /> },
                 { path: 'settings', element: <Settings /> },
