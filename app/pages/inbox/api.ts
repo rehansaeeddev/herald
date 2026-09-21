@@ -10,6 +10,7 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { api } from '../../lib/api';
+import { listTemplates } from '../../lib/endpoints/templates';
 
 export interface ApiContact {
     id: string;
@@ -154,25 +155,9 @@ export function useReply() {
     });
 }
 
-export interface TemplateSendSpec {
-    header_format: string;
-    header_has_var: boolean;
-    body_vars: string[];
-    buttons: { index: number; sub_type: string; needs_param: 'coupon' | 'url_suffix' | null }[];
-}
-
-export interface ApiTemplate {
-    id: string;
-    name: string;
-    category: string;
-    language: string;
-    status: string;
-    body: string;
-    variables: string[];
-    sample_values: Record<string, string>;
-    send_spec: TemplateSendSpec;
-    can_send: boolean;
-}
+// Template shape lives in one place (lib/endpoints/templates.ts). The picker
+// reads a subset of `Template`; these aliases keep its existing import sites.
+export type { Template as ApiTemplate, TemplateSendSpec } from '../../lib/endpoints/templates';
 
 export interface CustomerHit {
     id: string;
@@ -196,8 +181,8 @@ export function useCustomerSearch(query: string) {
 export function useApprovedTemplates() {
     return useQuery({
         queryKey: ['templates', 'approved'],
-        queryFn: () => api.get<{ data: ApiTemplate[] }>('/templates', { params: { per_page: 100 } }),
-        select: (response) => response.data.filter((template) => template.can_send),
+        queryFn: () => listTemplates({ per_page: 100 }),
+        select: (templates) => templates.filter((template) => template.can_send),
         staleTime: 60_000,
     });
 }
