@@ -83,10 +83,18 @@
             // Setup wizard (item 37): connected + automations on, test not yet sent
             // — so #/wizard shows step 3 pending and the Dashboard nudge still shows.
             'GET /api/herald/setup/status': { connected: true, automations_active: 2, test_sent: false, dismissed_at: null },
-            // Settings (item 51) — messaging policy. PUT echoes a valid shape so the
-            // harness Save doesn't corrupt the cache (it can't reflect the toggles).
-            'GET /api/herald/settings': { connected: true, messaging: { allow_utility: true, allow_marketing: true, require_opt_in: true, quiet_hours: '22:00-08:00' } },
-            'PUT /api/herald/settings': { connected: true, messaging: { allow_utility: true, allow_marketing: true, require_opt_in: true, quiet_hours: '22:00-08:00' } },
+            // Settings (item 51) — the settings hub, grouped by category. PATCH echoes
+            // a valid group so a harness save doesn't corrupt the cache. (The App Bridge
+            // save bar itself only shows in the real admin, not this stub.)
+            'GET /api/herald/settings': {
+                connected: true,
+                general: { store_name: 'Oveelab', domain: 'oveelab.myshopify.com', currency: 'PKR', timezone: 'Asia/Karachi' },
+                whatsapp: { status: 'connected', phone_number: '+92 300 1112222', display_name: 'Oveelab' },
+                sending: { allow_utility: true, allow_marketing: true, quiet_hours: '22:00-08:00', message_expiry_hours: 24 },
+                consent: { require_opt_in: true },
+            },
+            'PATCH /api/herald/settings/sending': { sending: { allow_utility: true, allow_marketing: true, quiet_hours: '22:00-08:00', message_expiry_hours: 24 } },
+            'PATCH /api/herald/settings/consent': { consent: { require_opt_in: true } },
             // Analytics (item 52) — 30 days of sample series (query ignored by the mock).
             'GET /api/herald/analytics': analytics(30),
             // Billing (item 49) — SAMPLE plans so the card UI is reviewable; the real

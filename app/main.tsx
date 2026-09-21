@@ -54,6 +54,7 @@ const router = createBrowserRouter(
                 { path: 'templates', element: <Templates /> },
                 { path: 'templates/:id', element: <TemplateEditor /> },
                 { path: 'settings', element: <Settings /> },
+                { path: 'settings/:category', element: <Settings /> },
                 { path: 'billing', element: <Billing /> },
                 { path: 'wizard', element: <Wizard /> },
                 { path: '*', element: <NotFound /> },

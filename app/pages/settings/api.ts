@@ -1,19 +1,30 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
-import { getSettings, saveSettings, type MessagingPolicy } from '../../lib/endpoints/settings';
+import { getSettings, patchConsent, patchSending, type ConsentSettings, type SendingSettings, type Settings } from '../../lib/endpoints/settings';
 
-export type { Settings, MessagingPolicy } from '../../lib/endpoints/settings';
+export type { Settings, GeneralSettings, WhatsappSettings, SendingSettings, ConsentSettings } from '../../lib/endpoints/settings';
 
-/** The shop's messaging policy. */
+/** Every category's current values (one grouped read). */
 export function useSettings() {
     return useQuery({ queryKey: ['settings'], queryFn: () => getSettings() });
 }
 
-/** Save the policy; the server echoes the saved state, so seed the cache with it. */
-export function useSaveSettings() {
+/** Save the Sending category; the server echoes the saved group into the cache. */
+export function useSaveSending() {
     const queryClient = useQueryClient();
     return useMutation({
-        mutationFn: (body: MessagingPolicy) => saveSettings(body),
-        onSuccess: (data) => queryClient.setQueryData(['settings'], data),
+        mutationFn: (fields: Partial<SendingSettings>) => patchSending(fields),
+        onSuccess: (data) =>
+            queryClient.setQueryData(['settings'], (prev?: Settings) => (prev ? { ...prev, sending: data.sending } : prev)),
+    });
+}
+
+/** Save the Customer-consent category. */
+export function useSaveConsent() {
+    const queryClient = useQueryClient();
+    return useMutation({
+        mutationFn: (fields: Partial<ConsentSettings>) => patchConsent(fields),
+        onSuccess: (data) =>
+            queryClient.setQueryData(['settings'], (prev?: Settings) => (prev ? { ...prev, consent: data.consent } : prev)),
     });
 }
