@@ -131,7 +131,7 @@ export default function Dashboard() {
                             }
                         />
                         <RecentActivity
-                            items={activity.data?.data ?? []}
+                            items={activity.data ?? []}
                             loading={activity.isLoading}
                             error={activity.isError}
                         />
@@ -157,7 +157,7 @@ export default function Dashboard() {
                     <s-section>
                         <s-stack direction="block" gap="base">
                             <SectionHeading title="Health" subtitle="Meta &amp; Shopify · live" />
-                            <HealthCard rows={health.data?.rows ?? []} loading={health.isLoading} error={health.isError} />
+                            <HealthCard rows={health.data ?? []} loading={health.isLoading} error={health.isError} />
                         </s-stack>
                     </s-section>
                 </div>
