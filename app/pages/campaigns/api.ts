@@ -13,8 +13,7 @@ import {
     sendCampaign,
     type SendPayload,
 } from '../../lib/endpoints/campaigns';
-import { listSegmentMembers, listSegments } from '../../lib/endpoints/segments';
-import { getShop } from '../../lib/endpoints/shop';
+import { listSegmentMembers } from '../../lib/endpoints/segments';
 import { listTemplates, type Template } from '../../lib/endpoints/templates';
 import { campaignSendable } from './variables';
 
@@ -55,22 +54,6 @@ export function useCampaign(id: string) {
             if (campaign.status === 'scheduled' && campaign.scheduled_at && new Date(campaign.scheduled_at) <= new Date()) return 4000;
             return false;
         },
-    });
-}
-
-/** Shop name — for the "Store name" variable + the preview header. Shared cache. */
-export function useShop() {
-    return useQuery({
-        queryKey: ['shop'],
-        queryFn: () => getShop(),
-    });
-}
-
-/** Segments for the create modal's audience picker. */
-export function useSegments() {
-    return useQuery({
-        queryKey: ['segments'],
-        queryFn: () => listSegments(),
     });
 }
 

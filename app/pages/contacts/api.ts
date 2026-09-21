@@ -8,7 +8,6 @@ import {
     setConsent,
     type ConsentStatus,
 } from '../../lib/endpoints/contacts';
-import { getShop } from '../../lib/endpoints/shop';
 
 // Shapes live in lib/endpoints/contacts.ts; re-exported for this page's imports.
 export type { ConsentStatus, Contact, ContactStats, ImportReportRow, ImportStatus } from '../../lib/endpoints/contacts';
@@ -18,14 +17,6 @@ export interface ContactFilters {
     search?: string;
     sort?: string;
     dir?: string;
-}
-
-/** Shop currency, for "Total spent". Shares the ['shop'] cache with other pages. */
-export function useShop() {
-    return useQuery({
-        queryKey: ['shop'],
-        queryFn: () => getShop(),
-    });
 }
 
 export function useContactStats() {

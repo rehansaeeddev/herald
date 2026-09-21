@@ -7,12 +7,12 @@ import { toastError, toastSuccess } from '../lib/toast';
 import { ApiError } from '../lib/api';
 import { Select } from '../components/Select';
 import { TextInput } from '../components/TextInput';
+import { useShop } from '../lib/hooks/useShop';
 import { relTime } from './dashboard/format';
 import {
     useContactStats,
     useContacts,
     useSetConsent,
-    useShop,
     type Contact,
     type ConsentStatus,
 } from './contacts/api';

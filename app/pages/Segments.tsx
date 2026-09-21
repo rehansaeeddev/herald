@@ -1,6 +1,8 @@
 import { useState, type CSSProperties } from 'react';
 
-import { useSegments, useShop, type Segment } from './segments/api';
+import { useSegments } from '../lib/hooks/useSegments';
+import { useShop } from '../lib/hooks/useShop';
+import { type Segment } from './segments/api';
 import { criteriaLabel } from './segments/format';
 import { CreateSegmentModal } from './segments/CreateSegmentModal';
 import { DeleteSegmentModal } from './segments/DeleteSegmentModal';

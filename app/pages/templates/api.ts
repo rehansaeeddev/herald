@@ -1,6 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
-import { getConnection } from '../../lib/endpoints/connection';
 import {
     createTemplate,
     deleteTemplate,
@@ -71,15 +70,6 @@ export function useTestSend(id: string) {
     return useMutation({
         mutationFn: (input: { to: string; body: Record<string, string>; buttons: Record<string, string> }) =>
             testSendTemplate(id, input),
-    });
-}
-
-/** Connection status, to tell "not connected" apart from "connected, no templates".
- *  Shares the ['connection'] cache with the Connection page. */
-export function useConnectionStatus() {
-    return useQuery({
-        queryKey: ['connection'],
-        queryFn: () => getConnection(),
     });
 }
 

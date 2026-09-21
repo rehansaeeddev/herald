@@ -8,7 +8,7 @@ import { Modal } from '../components/Modal';
 import { Select } from '../components/Select';
 import { TextInput } from '../components/TextInput';
 import { WhatsAppPhonePreview } from '../components/WhatsAppPhonePreview';
-import { useShop } from './campaigns/api';
+import { useShop } from '../lib/hooks/useShop';
 import {
     useActivateAutomation,
     useApprovedTemplates,

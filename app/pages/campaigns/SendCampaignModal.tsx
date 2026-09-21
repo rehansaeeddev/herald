@@ -6,7 +6,8 @@ import { Modal } from '../../components/Modal';
 import { Select } from '../../components/Select';
 import { TextInput } from '../../components/TextInput';
 import { WhatsAppPhonePreview } from '../../components/WhatsAppPhonePreview';
-import { useScheduleCampaign, useSendCampaign, useSampleRecipient, useSendableTemplates, useShop, type Campaign, type SendableTemplate } from './api';
+import { useShop } from '../../lib/hooks/useShop';
+import { useScheduleCampaign, useSendCampaign, useSampleRecipient, useSendableTemplates, type Campaign, type SendableTemplate } from './api';
 import {
     CONTACT_FIELDS,
     DEFAULT_FALLBACK,

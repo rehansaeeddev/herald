@@ -5,7 +5,8 @@ import { toastError, toastSuccess } from '../../lib/toast';
 import { Modal } from '../../components/Modal';
 import { Select } from '../../components/Select';
 import { TextInput } from '../../components/TextInput';
-import { useCreateCampaign, useSegments, type Campaign } from './api';
+import { useSegments } from '../../lib/hooks/useSegments';
+import { useCreateCampaign, type Campaign } from './api';
 
 /**
  * Create a draft campaign: a name + who it targets (all opted-in, or a segment).
