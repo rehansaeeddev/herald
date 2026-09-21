@@ -34,9 +34,19 @@
             status: direction === 'inbound' ? 'received' : 'delivered', error_reason: null,
             wa_message_id: 'wamid.' + id, sent_at: over.created_at ?? ago(10), created_at: ago(10), ...over,
         });
+        // Automations — an active one with real funnel counts, a paused one, and one
+        // stuck on an unsupported trigger (renders "Trigger not available yet").
+        const AUTO1 = { id: 1, name: 'Order confirmation', category: 'transactional', trigger: 'order_placed', trigger_supported: true, status: 'active', config: {}, sent_count: 320, delivered_count: 300, read_count: 210, last_sent_at: ago(60), steps: [{ id: 1, position: 1, template_name: 'order_confirmation', delay_minutes: 0, body: null }], updated_at: ago(120) };
+        const AUTO2 = { id: 2, name: 'Abandoned cart recovery', category: 'recovery', trigger: 'cart_abandoned', trigger_supported: true, status: 'paused', config: {}, sent_count: 140, delivered_count: 120, read_count: 60, last_sent_at: ago(2000), steps: [{ id: 2, position: 1, template_name: 'order_confirmation', delay_minutes: 60, body: null }], updated_at: ago(3000) };
+        const AUTO3 = { id: 3, name: 'Win-back offer', category: 'custom', trigger: 'tagged_vip', trigger_supported: false, status: 'draft', config: {}, sent_count: 0, delivered_count: 0, read_count: 0, last_sent_at: null, steps: [], updated_at: ago(30) };
+
         // Minimal-but-valid sample responses so pages render instead of erroring.
         // Unmocked endpoints fall back to {} — pages then show their empty states.
         const FIXTURES = {
+            'GET /api/herald/automations': { data: [AUTO1, AUTO2, AUTO3], metrics: { messages_sent: 460, read_rate: 64, active_count: 1, total_count: 3 } },
+            'GET /api/herald/automations/1': AUTO1,
+            'GET /api/herald/automations/2': AUTO2,
+            'GET /api/herald/automations/3': AUTO3,
             'GET /api/herald/shop': { shop: { domain: 'demo-store.myshopify.com', name: 'Demo Store', currency: 'PKR' } },
             'GET /api/herald/whatsapp/connection': { connection: { status: 'connected', phone_number: '+92 300 0000000', phone_number_id: '123', waba_id: 'W1', has_token: true }, signup: { app_id: null, config_id: null } },
             'GET /api/herald/dashboard/overview': { greeting: 'Good afternoon', shop_name: 'demo-store', shop_domain: 'demo-store.myshopify.com', connection: { state: 'connected', phone: '+92 300 0000000' }, automations: { active: 2, top: [{ id: '1', name: 'Order confirmation', sends: 84 }, { id: '2', name: 'Shipping update', sends: 41 }] } },

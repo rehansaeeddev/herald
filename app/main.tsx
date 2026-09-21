@@ -14,6 +14,7 @@ import Inbox from './pages/Inbox';
 import Contacts from './pages/Contacts';
 import Carts from './pages/Carts';
 import Automations from './pages/Automations';
+import AutomationBuilder from './pages/AutomationBuilder';
 import Campaigns from './pages/Campaigns';
 import CampaignDetail from './pages/CampaignDetail';
 import Segments from './pages/Segments';
@@ -43,6 +44,7 @@ const router = createBrowserRouter(
                 { path: 'contacts', element: <Contacts /> },
                 { path: 'carts', element: <Carts /> },
                 { path: 'automations', element: <Automations /> },
+                { path: 'automations/:id', element: <AutomationBuilder /> },
                 { path: 'campaigns', element: <Campaigns /> },
                 { path: 'campaigns/:id', element: <CampaignDetail /> },
                 { path: 'segments', element: <Segments /> },
