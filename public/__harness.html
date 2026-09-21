@@ -22,6 +22,18 @@
         window.shopify = new Proxy(function () {}, { get: () => window.shopify, apply: () => undefined });
 
         const ago = (m) => new Date(Date.now() - m * 60000).toISOString();
+        // Small builders so the inbox thread fixtures stay readable.
+        const contact = (id, name, phone, wa_id, over = {}) => ({
+            id, wa_id, name, phone, email: null, consent_status: 'subscribed', opt_in: true,
+            opt_in_source: 'checkout', opt_in_at: ago(20000), shopify_customer_id: null,
+            orders_count: 0, total_spend_cents: 0, tags: [], last_message_at: ago(6), created_at: ago(30000), ...over,
+        });
+        const msg = (id, direction, type, over = {}) => ({
+            id, client_message_id: null, direction, from_bot: false, type, body: null,
+            template_name: null, media_id: null, media_type: null, media_mime: null,
+            status: direction === 'inbound' ? 'received' : 'delivered', error_reason: null,
+            wa_message_id: 'wamid.' + id, sent_at: over.created_at ?? ago(10), created_at: ago(10), ...over,
+        });
         // Minimal-but-valid sample responses so pages render instead of erroring.
         // Unmocked endpoints fall back to {} — pages then show their empty states.
         const FIXTURES = {
@@ -31,7 +43,22 @@
             'GET /api/herald/dashboard/metrics': { range: { from: '', to: '' }, conversations: { total: 40, unread: 3, open: 9 }, messages: { sent: 180, delivered: 720, read: 260, failed: 20, inbound: 190 } },
             'GET /api/herald/dashboard/health': { rows: [{ key: 'meta_cloud_api', label: 'Meta Cloud API', value: 'Live', tone: 'success' }, { key: 'shopify_webhooks', label: 'Shopify webhooks', value: 'Last event 8m ago', tone: 'success' }, { key: 'send_queue', label: 'Send queue', value: 'Clear', tone: 'success' }, { key: 'template_drafts', label: 'Template drafts', value: '1 draft', tone: 'attention' }, { key: 'access_token', label: 'Access token', value: 'renews Nov 17', tone: 'success' }] },
             'GET /api/herald/activity': { data: [{ id: '1', category: 'send', tone: 'success', text: 'Order confirmation delivered', created_at: ago(5) }, { id: '2', category: 'reply', tone: 'info', text: 'New customer reply received', created_at: ago(30) }] },
-            'GET /api/herald/conversations': { data: [{ id: 'c1', contact: { name: 'Ali Ahmed', phone: '+92 300 1112222', tags: ['vip'] }, last_message_preview: 'Thanks!', last_message_at: ago(6), unread: true }, { id: 'c2', contact: { name: 'Sara Khan', phone: '+92 301 3334444', tags: [] }, last_message_preview: 'Where is my order?', last_message_at: ago(90), unread: false }], unread_count: 1, meta: { next_cursor: null } },
+            // Inbox: two conversations — c1 has an OPEN 24h window (free-text composer),
+            // c2's window has CLOSED (the composer becomes the template picker — the only
+            // re-engagement path). Both threads are fixtured below so #/inbox is reviewable.
+            'GET /api/herald/conversations': { data: [
+                { id: 'c1', status: 'open', unread: true, window_open: true, window_expires_at: ago(-1200), last_message_preview: 'Thanks! When will it ship?', last_message_at: ago(6), tags: ['vip'], contact: contact('c1', 'Ali Ahmed', '+92 300 1112222', '923001112222', { tags: ['vip'], orders_count: 12, total_spend_cents: 389000 }) },
+                { id: 'c2', status: 'open', unread: false, window_open: false, window_expires_at: ago(2000), last_message_preview: 'Where is my order?', last_message_at: ago(2000), tags: [], contact: contact('c2', 'Sara Khan', '+92 301 3334444', '923013334444', { orders_count: 2, total_spend_cents: 9900 }) },
+            ], unread_count: 1, meta: { next_cursor: null } },
+            // Thread pages (newest message first, as the backend returns them).
+            'GET /api/herald/conversations/c1': { conversation: { id: 'c1', status: 'open', unread: true, window_open: true, window_expires_at: ago(-1200), last_message_preview: 'Thanks! When will it ship?', last_message_at: ago(6), tags: ['vip'], contact: contact('c1', 'Ali Ahmed', '+92 300 1112222', '923001112222', { tags: ['vip'], orders_count: 12, total_spend_cents: 389000 }) }, data: [
+                msg('m3', 'inbound', 'text', { body: 'Thanks! When will it ship?', created_at: ago(6) }),
+                msg('m2', 'outbound', 'template', { template_name: 'order_confirmation', body: 'Hi Ali Ahmed, your order #1042 is confirmed.', status: 'read', created_at: ago(25) }),
+                msg('m1', 'inbound', 'text', { body: 'Hi, I just placed order #1042', created_at: ago(30) }),
+            ], meta: { next_cursor: null } },
+            'GET /api/herald/conversations/c2': { conversation: { id: 'c2', status: 'open', unread: false, window_open: false, window_expires_at: ago(2000), last_message_preview: 'Where is my order?', last_message_at: ago(2000), tags: [], contact: contact('c2', 'Sara Khan', '+92 301 3334444', '923013334444', { orders_count: 2, total_spend_cents: 9900 }) }, data: [
+                msg('m4', 'inbound', 'text', { body: 'Where is my order?', created_at: ago(2000) }),
+            ], meta: { next_cursor: null } },
             'GET /api/herald/segments': { data: [{ id: 1, name: 'VIP buyers', criteria: { min_orders: 3, min_spend_cents: 20000, tag: 'vip' }, is_system: false, member_count: 128, used_by_campaigns: ['Spring VIP blast'] }, { id: 2, name: 'All opted-in', criteria: {}, is_system: true, member_count: 640, used_by_campaigns: [] }] },
             'GET /api/herald/contacts/stats': { all: 1240, subscribed: 820, unsubscribed: 140, none: 280, opt_in_rate: 66 },
             'GET /api/herald/contacts': { data: [
