@@ -17,6 +17,11 @@ const NAV_ITEMS: { to: string; label: string; home?: boolean }[] = [
     { to: '/app', label: 'Dashboard', home: true },
     { to: '/app/connection', label: 'Connection' },
     { to: '/app/inbox', label: 'Inbox' },
+    { to: '/app/automations', label: 'Automations' },
+    { to: '/app/carts', label: 'Carts & orders' },
+    { to: '/app/analytics', label: 'Analytics' },
+    { to: '/app/settings', label: 'Settings' },
+    { to: '/app/billing', label: 'Billing' },
 ];
 
 export function AppLayout() {
