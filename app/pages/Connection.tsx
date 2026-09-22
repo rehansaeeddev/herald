@@ -2,7 +2,7 @@ import { useRef } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { ApiError, newIdempotencyKey } from '../lib/api';
-import { connectEmbedded, disconnectWhatsApp, getConnection, sendTestMessage } from '../lib/endpoints/connection';
+import { connectEmbedded, disconnectWhatsApp, getConnection, registerPin, retryConnection, sendTestMessage } from '../lib/endpoints/connection';
 import { clearReauth } from '../lib/reauth';
 import { toastError, toastSuccess } from '../lib/toast';
 import { ConnectionStatusBadge } from '../components/ConnectionStatusBadge';
@@ -45,20 +45,57 @@ export default function ConnectionPage() {
         onError: (e) => toastError(e instanceof ApiError ? e.message : 'Send failed.'),
     });
 
+    // A 200 here does NOT mean connected — onboarding can land pin_incorrect or a
+    // registration failure. Branch on the returned status, never on the HTTP code.
     const exchange = useMutation({
         mutationFn: (vars: { code: string; phone_number_id?: string; waba_id?: string; coexistence?: boolean }) =>
             connectEmbedded(vars),
-        onSuccess: () => {
+        onSuccess: (result) => {
             clearReauth();
             invalidate();
-            toastSuccess('Connected. WhatsApp is ready to send.');
+            if (result.connection.status === 'connected') {
+                toastSuccess('Connected. WhatsApp is ready to send.');
+            }
+            // Otherwise the issue panel renders the reason — no false success toast.
         },
         onError: (e) => toastError(e instanceof ApiError ? e.message : 'Connection failed.'),
     });
 
+    const submitPin = useMutation({
+        mutationFn: (pin: string) => registerPin(pin),
+        onSuccess: (result) => {
+            invalidate();
+            if (result.connection.status === 'connected') {
+                toastSuccess('Connected. WhatsApp is ready to send.');
+            } else {
+                toastError(result.connection.status_message ?? "That PIN didn't work. Check it and try again.");
+            }
+        },
+        onError: (e) => toastError(e instanceof ApiError ? e.message : 'Could not set up the number.'),
+    });
+
+    const retry = useMutation({
+        mutationFn: () => retryConnection(),
+        onSuccess: (result) => {
+            invalidate();
+            if (result.connection.status === 'connected') {
+                toastSuccess('Connected. WhatsApp is ready to send.');
+            } else {
+                toastError(result.connection.status_message ?? "Setup didn't finish. Please try again.");
+            }
+        },
+        onError: (e) => toastError(e instanceof ApiError ? e.message : 'Could not finish setup.'),
+    });
+
     const connection = data?.connection ?? null;
     const signup = data?.signup;
-    const connected = connection?.status === 'connected';
+    const status = connection?.status;
+    const connected = status === 'connected';
+    const needsPin = status === 'pin_incorrect';
+    // Onboarding started but didn't finish: a wrong PIN, or a generic failure that
+    // carries a merchant message. Either way, show the reason and a way forward.
+    const onboardingFailed = needsPin || (status === 'pending' && Boolean(connection?.status_message));
+    const finishing = exchange.isPending;
     const canConnect = Boolean(signup?.app_id && signup?.config_id);
     const phone = connection?.phone_number ?? connection?.phone_number_id ?? '';
 
@@ -74,7 +111,8 @@ export default function ConnectionPage() {
     }
 
     function handleSignupResult(result: SignupResult) {
-        toastSuccess('Connecting… finishing setup with Meta.');
+        // No success toast here — onboarding may still fail. The "Finishing setup"
+        // state below shows progress, and the result decides what to say next.
         // Exchange the short-lived code immediately (it expires in ~30s).
         exchange.mutate({
             code: result.code ?? '',
@@ -124,6 +162,11 @@ export default function ConnectionPage() {
                         <s-banner tone="critical" heading="Couldn't load the connection">
                             <s-paragraph>{error instanceof ApiError ? error.message : 'Please reload the page.'}</s-paragraph>
                         </s-banner>
+                    ) : finishing ? (
+                        <s-stack direction="inline" gap="small" alignItems="center">
+                            <s-spinner accessibilitylabel="Finishing setup" />
+                            <s-text color="subdued">Finishing setup with Meta…</s-text>
+                        </s-stack>
                     ) : connected ? (
                         <ConnectedState
                             phone={phone}
@@ -132,6 +175,17 @@ export default function ConnectionPage() {
                             onSendTest={sendTest}
                             sending={testMessage.isPending}
                             onDisconnect={() => disconnect.mutate()}
+                        />
+                    ) : onboardingFailed ? (
+                        <OnboardingIssue
+                            message={connection?.status_message ?? "Setup didn't finish."}
+                            needsPin={needsPin}
+                            onSubmitPin={(pin) => submitPin.mutate(pin)}
+                            submittingPin={submitPin.isPending}
+                            onRetry={() => retry.mutate()}
+                            retrying={retry.isPending}
+                            onStartOver={() => disconnect.mutate()}
+                            startingOver={disconnect.isPending}
                         />
                     ) : canConnect ? (
                         <ConnectOptions
@@ -235,6 +289,88 @@ function ConnectedState({
                     Disconnect
                 </s-button>
             </s-modal>
+        </s-stack>
+    );
+}
+
+function OnboardingIssue({
+    message,
+    needsPin,
+    onSubmitPin,
+    submittingPin,
+    onRetry,
+    retrying,
+    onStartOver,
+    startingOver,
+}: {
+    message: string;
+    needsPin: boolean;
+    onSubmitPin: (pin: string) => void;
+    submittingPin: boolean;
+    onRetry: () => void;
+    retrying: boolean;
+    onStartOver: () => void;
+    startingOver: boolean;
+}) {
+    // Uncontrolled read on submit (s-text-field exposes `value`), matching the
+    // test-number field above.
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const pinRef = useRef<any>(null);
+
+    function submit() {
+        const pin = (pinRef.current?.value ?? '').trim();
+        // Blank PIN means "I turned two-step verification off" — a plain retry then
+        // re-registers with our stored PIN, which now sets cleanly.
+        if (pin === '') {
+            onRetry();
+            return;
+        }
+        if (!/^\d{6}$/.test(pin)) {
+            toastError('Enter the 6-digit PIN, or leave it blank if you turned two-step verification off.');
+            return;
+        }
+        onSubmitPin(pin);
+    }
+
+    return (
+        <s-stack direction="block" gap="base">
+            <s-banner tone="warning" heading="Setup didn't finish">
+                <s-paragraph>{message}</s-paragraph>
+            </s-banner>
+
+            {needsPin ? (
+                <s-box border="base" borderRadius="base" padding="base">
+                    <s-stack direction="block" gap="small">
+                        <s-text-field
+                            ref={pinRef}
+                            label="Two-step verification PIN"
+                            inputMode="numeric"
+                            maxLength={6}
+                            placeholder="6-digit PIN"
+                            details="Enter the two-step verification PIN set on this number in WhatsApp Manager."
+                        />
+                        <s-stack direction="inline" gap="small">
+                            <s-button variant="primary" onClick={submit} loading={submittingPin || retrying || undefined}>
+                                Retry
+                            </s-button>
+                        </s-stack>
+                        <s-paragraph color="subdued">
+                            Don't know the PIN? Turn off two-step verification in WhatsApp Manager, then click Retry
+                            (leave the PIN blank).
+                        </s-paragraph>
+                    </s-stack>
+                </s-box>
+            ) : (
+                <s-stack direction="inline" gap="small">
+                    <s-button variant="primary" onClick={onRetry} loading={retrying || undefined}>
+                        Retry
+                    </s-button>
+                </s-stack>
+            )}
+
+            <s-button variant="tertiary" onClick={onStartOver} loading={startingOver || undefined}>
+                Use a different number
+            </s-button>
         </s-stack>
     );
 }
