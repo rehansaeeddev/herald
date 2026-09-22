@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 
 import { api, ApiError, newIdempotencyKey } from '../../lib/api';
 import { toastError } from '../../lib/toast';
@@ -32,6 +33,7 @@ export function NewConversationModal({
     const [manualName, setManualName] = useState('');
     const [manualPhone, setManualPhone] = useState('');
     const [starting, setStarting] = useState(false);
+    const queryClient = useQueryClient();
 
     const trimmed = query.trim();
     const debounced = useDebouncedValue(trimmed, 300);
@@ -53,6 +55,9 @@ export function NewConversationModal({
             } catch {
                 // ignore — a failed opener still lands in a visible thread
             }
+            // Refresh the list so the new thread shows up — this is a raw
+            // api.post, not a mutation hook, so nothing else invalidates it.
+            await queryClient.invalidateQueries({ queryKey: ['conversations'] });
             onStarted(conversation.id);
         } catch (error) {
             toastError(error instanceof ApiError ? error.message : "Couldn't start the conversation.");

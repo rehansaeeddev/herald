@@ -83,19 +83,20 @@ export function Composer({
                 <div style={{ display: 'flex', gap: 8, alignItems: 'flex-end' }}>
                     <textarea
                         ref={textRef}
-                        rows={2}
+                        rows={3}
                         disabled={!windowOpen}
                         onKeyDown={onKeyDown}
                         placeholder="Type a reply…  (Enter to send, Shift+Enter for a new line)"
                         style={{
                             flex: 1,
                             resize: 'vertical',
-                            padding: 8,
+                            padding: 12,
                             borderRadius: 8,
                             border: '1px solid var(--p-color-border, #e1e1e1)',
                             fontFamily: 'inherit',
                             fontSize: 14,
-                            minHeight: 44,
+                            lineHeight: 1.5,
+                            minHeight: 88,
                             background: windowOpen ? '#fff' : '#f6f6f7',
                         }}
                     />

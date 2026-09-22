@@ -44,7 +44,7 @@ export default function Inbox() {
     );
 
     return (
-        <s-page heading="Inbox">
+        <s-page heading="Inbox" inlineSize="large">
             <s-button slot="primaryAction" onClick={() => setNewOpen(true)}>
                 New conversation
             </s-button>
