@@ -60,7 +60,7 @@ export default function Carts() {
 
     return (
         <s-page heading="Carts & orders" inlineSize="large">
-            <s-button slot="primaryAction" onClick={sync} loading={backfill.isPending || undefined}>
+            <s-button slot="primary-action" onClick={sync} loading={backfill.isPending || undefined}>
                 Sync from Shopify
             </s-button>
             <s-button slot="secondary-actions" onClick={() => navigate('/automations')}>

@@ -197,7 +197,7 @@ function EditorForm({ id, template }: { id: string; template: ApiTemplate }) {
             <s-link slot="breadcrumb-actions" href="/app/templates">
                 Templates
             </s-link>
-            <s-button slot="primaryAction" onClick={onSubmit} loading={submit.isPending || undefined}>
+            <s-button slot="primary-action" onClick={onSubmit} loading={submit.isPending || undefined}>
                 Submit for review
             </s-button>
             {template.is_draft ? (

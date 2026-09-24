@@ -45,7 +45,7 @@ export default function Inbox() {
 
     return (
         <s-page heading="Inbox" inlineSize="large">
-            <s-button slot="primaryAction" onClick={() => setNewOpen(true)}>
+            <s-button slot="primary-action" onClick={() => setNewOpen(true)}>
                 New conversation
             </s-button>
             <s-button slot="secondary-actions" onClick={() => navigate('/campaigns')}>
