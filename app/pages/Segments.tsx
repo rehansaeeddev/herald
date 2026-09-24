@@ -28,7 +28,7 @@ export default function Segments() {
 
     return (
         <s-page heading="Segments" inlineSize="large">
-            <s-button slot="primary-action" onClick={() => setCreateOpen(true)}>
+            <s-button slot="secondary-actions" onClick={() => setCreateOpen(true)}>
                 Create segment
             </s-button>
 

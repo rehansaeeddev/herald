@@ -48,7 +48,7 @@ export default function Campaigns() {
 
     return (
         <s-page heading="Campaigns" inlineSize="large">
-            <s-button slot="primary-action" onClick={() => setCreateOpen(true)}>
+            <s-button slot="secondary-actions" onClick={() => setCreateOpen(true)}>
                 Create campaign
             </s-button>
             <s-paragraph color="subdued">One-off WhatsApp broadcasts to a segment. For repeatable sends, use Automations.</s-paragraph>

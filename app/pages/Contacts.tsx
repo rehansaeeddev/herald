@@ -122,7 +122,7 @@ export default function Contacts() {
 
     return (
         <s-page heading="Contacts" inlineSize="large">
-            <s-button slot="primary-action" onClick={() => setImportOpen(true)}>
+            <s-button slot="secondary-actions" onClick={() => setImportOpen(true)}>
                 Import contacts
             </s-button>
 

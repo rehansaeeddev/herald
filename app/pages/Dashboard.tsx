@@ -58,7 +58,7 @@ export default function Dashboard() {
         <s-page heading={heading}>
             {/* The original fired a fake "Test message queued for delivery." toast —
                 nothing was sent. This opens a real send modal instead. */}
-            <s-button slot="primary-action" onClick={() => setTestOpen(true)}>
+            <s-button slot="secondary-actions" onClick={() => setTestOpen(true)}>
                 Send test message
             </s-button>
             {!setupDone ? (

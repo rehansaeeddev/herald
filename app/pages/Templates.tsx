@@ -112,7 +112,7 @@ export default function Templates() {
 
     return (
         <s-page heading="Templates" inlineSize="large">
-            <s-button slot="primary-action" onClick={() => setCreateOpen(true)}>
+            <s-button slot="secondary-actions" onClick={() => setCreateOpen(true)}>
                 Create template
             </s-button>
             <s-button slot="secondary-actions" onClick={runSync} loading={sync.isPending || undefined}>

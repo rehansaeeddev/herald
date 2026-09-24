@@ -49,7 +49,7 @@ export default function Automations() {
 
     return (
         <s-page heading="Automations" inlineSize="large">
-            <s-button slot="primary-action" onClick={() => setCreateOpen(true)}>
+            <s-button slot="secondary-actions" onClick={() => setCreateOpen(true)}>
                 Create automation
             </s-button>
             <s-paragraph color="subdued">Repeatable WhatsApp sequences that send when something happens — an order, a fulfilment, an abandoned cart.</s-paragraph>
