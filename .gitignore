@@ -14,7 +14,8 @@ database.sqlite
 .env
 .env.*
 
-package-lock.json
+# package-lock.json IS committed — npm ci + reproducible builds + CI need it.
+# The other managers' lockfiles stay ignored (this project uses npm).
 yarn.lock
 pnpm-lock.yaml
 
