@@ -87,6 +87,9 @@ function UrlReconciler({ basename }: { basename?: string }): null {
                     from: currentRef.current,
                     to: target,
                     visibility: document.visibilityState,
+                    // Surfaces the environment fact: is the iframe still a
+                    // prerendered (hidden) document when this fires?
+                    prerendering: (document as { prerendering?: boolean }).prerendering ?? false,
                 });
                 // If the correction still hasn't painted in 3s, the render — not the
                 // URL — is stuck; capture that separately (with session-token state).
@@ -106,9 +109,14 @@ function UrlReconciler({ basename }: { basename?: string }): null {
         const schedule = (): void => queueMicrotask(reconcile);
         window.addEventListener('herald:locationchange', schedule);
         document.addEventListener('visibilitychange', schedule);
+        // Shopify prerenders the app iframe: a prerendered document is hidden and
+        // fires `prerenderingchange` (NOT `visibilitychange`) when it's activated.
+        // Reconcile on that too, so a URL that changed during prerender is caught.
+        document.addEventListener('prerenderingchange', schedule);
         return () => {
             window.removeEventListener('herald:locationchange', schedule);
             document.removeEventListener('visibilitychange', schedule);
+            document.removeEventListener('prerenderingchange', schedule);
         };
     }, [navigate, basename]);
 
@@ -136,19 +144,33 @@ async function warnNavStall(from: string, to: string): Promise<void> {
         from,
         to,
         visibility: document.visibilityState,
+        prerendering: (document as { prerendering?: boolean }).prerendering ?? false,
         sessionToken,
     });
 }
 
 /**
- * The app's router. A standard `<BrowserRouter>` (the router is the single owner of
- * the URL inside the iframe) plus a self-healing reconciler for outside URL changes.
- * Navigation uses only the History API + App Bridge 4's automatic session-token
- * injection on same-origin fetches — no legacy App Bridge globals.
+ * The app's router.
+ *
+ * WHY `useTransitions={false}` — DO NOT REMOVE. react-router commits navigation
+ * inside `React.startTransition` by default, and React DEFERS transition renders
+ * while `document` is hidden. A Shopify embedded app runs in an iframe that Shopify
+ * PRERENDERS/preloads, so its document reports `visibilityState: 'hidden'` (and
+ * `document.prerendering === true`) — often for the whole session, with no
+ * `visibilitychange` ever firing. Result with a plain `<BrowserRouter>`: the first
+ * page paints (initial render isn't a transition) but every subsequent navigation
+ * is a deferred transition that never commits — the URL moves, the view sticks.
+ * `useTransitions={false}` makes react-router commit navigation URGENTLY (a plain
+ * setState, verified in its source), which is what an embedded iframe needs. This
+ * is the supported, typed opt-out; a plain BrowserRouter cannot work here.
+ *
+ * Plus a self-healing reconciler for URL changes made from OUTSIDE the router
+ * (App Bridge `pushState`, prerender activation). Navigation uses only the History
+ * API + App Bridge 4's automatic session-token injection — no legacy globals.
  */
 export function AppRouter({ basename, children }: { basename?: string; children: ReactNode }) {
     return (
-        <BrowserRouter basename={basename}>
+        <BrowserRouter basename={basename} useTransitions={false}>
             <UrlReconciler basename={basename} />
             {children}
         </BrowserRouter>

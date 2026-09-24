@@ -70,6 +70,16 @@ describe('AppRouter navigation ownership', () => {
         expect(await screen.findByText('page:automations')).toBeTruthy();
     });
 
+    it('follows an external nav while the document reports hidden (no visibilitychange fires)', async () => {
+        setHidden(true); // stays hidden — as a prerendered/backgrounded iframe does
+        render(<Tree />);
+        externalNavigate('/app/inbox');
+        expect(await screen.findByText('page:inbox')).toBeTruthy();
+
+        externalNavigate('/app/automations');
+        expect(await screen.findByText('page:automations')).toBeTruthy();
+    });
+
     it('reconciles a URL change that arrived while the tab was hidden, on visibilitychange', async () => {
         render(<Tree />);
         externalNavigate('/app/inbox');
