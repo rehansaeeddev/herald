@@ -1,0 +1,36 @@
+name: CI
+
+# Type-check, unit tests, and a production build on every push and pull request.
+# The build step means a broken bundle fails the pipeline, not just a bad deploy.
+on:
+  push:
+  pull_request:
+
+jobs:
+  build:
+    name: Typecheck + Vitest + build
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          # 22.22.2 is the minimum a lockfile dependency (@asamuzakjp/css-color)
+          # requires; pinning it keeps CI deterministic and matches the engines
+          # field in package.json.
+          node-version: '22.22.2'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Type-check
+        run: npm run typecheck
+
+      - name: Run tests
+        run: npm run test
+
+      - name: Production build
+        run: npm run build

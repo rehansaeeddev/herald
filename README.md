@@ -134,3 +134,14 @@ reused as-is.
 **Port order:** Connection → Inbox → Dashboard → Templates → Segments → Contacts
 → Campaigns → Automations (+ builder) → Templates editor. **Carts & orders** and
 **Settings** are last (both need new backend endpoints).
+
+## Continuous integration
+
+`.github/workflows/ci.yml` runs on every push and pull request:
+
+- **`npm run typecheck`** — `tsc --noEmit`.
+- **`npm run test`** — the Vitest unit suite.
+- **`npm run build`** — a production `vite build`, so a broken bundle fails the
+  pipeline rather than only failing at deploy time.
+
+Keep it green before merging.

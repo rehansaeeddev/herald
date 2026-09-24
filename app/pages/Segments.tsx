@@ -6,6 +6,8 @@ import { type Segment } from './segments/api';
 import { criteriaLabel } from './segments/format';
 import { CreateSegmentModal } from './segments/CreateSegmentModal';
 import { DeleteSegmentModal } from './segments/DeleteSegmentModal';
+import { MobileCard, MobileCardList } from '../components/MobileCard';
+import { useIsMobile } from '../lib/responsive';
 
 const th: CSSProperties = { padding: '8px 10px', fontWeight: 600, whiteSpace: 'nowrap' };
 const td: CSSProperties = { padding: '10px', verticalAlign: 'top' };
@@ -20,6 +22,7 @@ export default function Segments() {
     const { data, isLoading, isError } = useSegments();
     const shop = useShop();
     const currency = shop.data?.currency ?? null;
+    const isMobile = useIsMobile();
 
     const [createOpen, setCreateOpen] = useState(false);
     const [deleteTarget, setDeleteTarget] = useState<Segment | null>(null);
@@ -28,7 +31,7 @@ export default function Segments() {
 
     return (
         <s-page heading="Segments" inlineSize="large">
-            <s-button slot="primaryAction" onClick={() => setCreateOpen(true)}>
+            <s-button slot="secondary-actions" onClick={() => setCreateOpen(true)}>
                 Create segment
             </s-button>
 
@@ -53,6 +56,35 @@ export default function Segments() {
                             </s-button>
                         </s-stack>
                     </div>
+                ) : isMobile ? (
+                    <MobileCardList>
+                        {segments.map((segment) => (
+                            <MobileCard
+                                key={segment.id}
+                                title={
+                                    <>
+                                        {segment.name}
+                                        {segment.is_system ? (
+                                            <span style={{ marginLeft: 6 }}>
+                                                <s-badge>System</s-badge>
+                                            </span>
+                                        ) : null}
+                                    </>
+                                }
+                                lines={[
+                                    criteriaLabel(segment.criteria, currency),
+                                    `${segment.member_count.toLocaleString()} members`,
+                                ]}
+                                trailing={
+                                    segment.is_system ? undefined : (
+                                        <s-button variant="tertiary" tone="critical" onClick={() => setDeleteTarget(segment)}>
+                                            Delete
+                                        </s-button>
+                                    )
+                                }
+                            />
+                        ))}
+                    </MobileCardList>
                 ) : (
                     <div style={{ overflowX: 'auto' }}>
                         <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 14 }}>

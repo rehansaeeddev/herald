@@ -9,7 +9,9 @@ embedded = true
 automatically_update_urls_on_dev = true
 
 [webhooks]
-api_version = "2026-10"
+# Keep in lockstep with config/shopify.php (SHOPIFY_API_VERSION) so webhook
+# payloads match the version the backend calls. A backend test guards the drift.
+api_version = "2026-07"
 
   [webhooks.privacy_compliance]
   customer_deletion_url = "/webhooks/customers/redact"

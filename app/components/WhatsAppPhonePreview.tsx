@@ -150,6 +150,7 @@ export function WhatsAppPhonePreview({
                 style={{
                     boxSizing: 'border-box',
                     width: 300,
+                    maxWidth: '100%',
                     height: 620,
                     display: 'flex',
                     flexDirection: 'column',

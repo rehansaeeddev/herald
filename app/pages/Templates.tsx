@@ -11,6 +11,8 @@ import { useConnectionStatus } from '../lib/hooks/useConnectionStatus';
 import { useSyncTemplates, useTemplates, type ApiTemplate } from './templates/api';
 import { CreateTemplateModal } from './templates/CreateTemplateModal';
 import { BulkDeleteModal } from './templates/BulkDeleteModal';
+import { MobileCard, MobileCardList } from '../components/MobileCard';
+import { useIsMobile } from '../lib/responsive';
 
 type SortValue = 'updated_desc' | 'updated_asc' | 'name_asc' | 'name_desc' | 'used_desc' | 'used_asc';
 
@@ -42,6 +44,7 @@ export default function Templates() {
     const { data, isLoading, isError } = useTemplates();
     const connection = useConnectionStatus();
     const sync = useSyncTemplates();
+    const isMobile = useIsMobile();
 
     const [tab, setTab] = useState(0);
     const [query, setQuery] = useState('');
@@ -112,7 +115,7 @@ export default function Templates() {
 
     return (
         <s-page heading="Templates" inlineSize="large">
-            <s-button slot="primaryAction" onClick={() => setCreateOpen(true)}>
+            <s-button slot="secondary-actions" onClick={() => setCreateOpen(true)}>
                 Create template
             </s-button>
             <s-button slot="secondary-actions" onClick={runSync} loading={sync.isPending || undefined}>
@@ -189,6 +192,33 @@ export default function Templates() {
                                 filtered={Boolean(query.trim()) || tab !== 0}
                                 onCreate={() => setCreateOpen(true)}
                             />
+                        ) : isMobile ? (
+                            <MobileCardList>
+                                {shown.map((template) => (
+                                    <MobileCard
+                                        key={template.id}
+                                        onClick={() => navigate(`/templates/${template.id}`)}
+                                        leading={
+                                            <input
+                                                type="checkbox"
+                                                checked={selected.has(template.id)}
+                                                onChange={() => toggle(template.id)}
+                                                aria-label={`Select ${template.name}`}
+                                            />
+                                        }
+                                        title={template.name}
+                                        lines={[
+                                            <span>
+                                                <s-badge tone={STATUS_META[template.status]?.tone}>
+                                                    {STATUS_META[template.status]?.label ?? template.status}
+                                                </s-badge>{' '}
+                                                · <span style={{ textTransform: 'capitalize' }}>{template.category}</span>
+                                            </span>,
+                                            `${template.language} · Used in ${usedCount(template)}`,
+                                        ]}
+                                    />
+                                ))}
+                            </MobileCardList>
                         ) : (
                             <div style={{ overflowX: 'auto' }}>
                                 <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 14 }}>

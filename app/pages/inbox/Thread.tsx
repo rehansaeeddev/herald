@@ -226,7 +226,14 @@ export function Thread({ conversationId }: { conversationId: string | null }) {
                     ) : null}
 
                     {visibleServer.length === 0 && pending.length === 0 ? (
-                        <div style={{ textAlign: 'center', color: '#6d7175', fontSize: 13 }}>No messages yet in this thread.</div>
+                        <div style={{ textAlign: 'center', color: '#6d7175', fontSize: 13, padding: '32px 16px' }}>
+                            <div style={{ fontWeight: 600, marginBottom: 4 }}>No messages yet</div>
+                            <div>
+                                {conversation.window_open
+                                    ? 'Send the first message to start the conversation.'
+                                    : 'Send an approved template to start the conversation.'}
+                            </div>
+                        </div>
                     ) : (
                         <>
                             {visibleServer.map((message) => (

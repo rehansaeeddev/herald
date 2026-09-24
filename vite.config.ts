@@ -19,11 +19,17 @@ function copyToBackend(): Plugin {
     };
 }
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
     // Assets are served from /frontend (a static path). /app stays a pure Laravel
     // route (shell, redirect, CSP, catch-all) — the two must never overlap, or a
     // public/app directory would shadow the /app route.
     base: '/frontend/',
+    // Dev-only diagnostics compile in only when NOT a production build, so the
+    // watchdog code is dead-stripped from `npm run build`. `dev:serve` passes
+    // `--mode development`, so it's present there.
+    define: {
+        __HERALD_DIAG__: JSON.stringify(mode !== 'production'),
+    },
     plugins: [react(), copyToBackend()],
     build: {
         outDir: 'dist',
@@ -41,4 +47,4 @@ export default defineConfig({
         environment: 'node',
         include: ['app/**/*.test.ts', 'app/**/*.test.tsx'],
     },
-});
+}));

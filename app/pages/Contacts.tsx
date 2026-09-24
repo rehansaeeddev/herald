@@ -7,6 +7,8 @@ import { toastError, toastSuccess } from '../lib/toast';
 import { ApiError } from '../lib/api';
 import { Select } from '../components/Select';
 import { TextInput } from '../components/TextInput';
+import { MobileCard, MobileCardList } from '../components/MobileCard';
+import { useIsMobile } from '../lib/responsive';
 import { useShop } from '../lib/hooks/useShop';
 import { relTime } from './dashboard/format';
 import {
@@ -45,6 +47,7 @@ export default function Contacts() {
     const stats = useContactStats();
     const shop = useShop();
     const currency = shop.data?.currency ?? null;
+    const isMobile = useIsMobile();
 
     const [tab, setTab] = useState(0);
     const [query, setQuery] = useState('');
@@ -122,7 +125,7 @@ export default function Contacts() {
 
     return (
         <s-page heading="Contacts" inlineSize="large">
-            <s-button slot="primaryAction" onClick={() => setImportOpen(true)}>
+            <s-button slot="secondary-actions" onClick={() => setImportOpen(true)}>
                 Import contacts
             </s-button>
 
@@ -192,6 +195,52 @@ export default function Contacts() {
                                     </s-paragraph>
                                 </s-stack>
                             </div>
+                        ) : isMobile ? (
+                            <MobileCardList>
+                                {contacts.map((contact) => (
+                                    <MobileCard
+                                        key={contact.id}
+                                        onClick={() => setDetail(contact)}
+                                        leading={
+                                            <input
+                                                type="checkbox"
+                                                checked={selected.has(contact.id)}
+                                                onChange={() => toggle(contact.id)}
+                                                aria-label={`Select ${contact.name}`}
+                                            />
+                                        }
+                                        title={
+                                            <>
+                                                {contact.name}
+                                                {contact.tags.map((tag) => (
+                                                    <span key={tag} style={{ marginLeft: 6 }}>
+                                                        <s-badge>{tag}</s-badge>
+                                                    </span>
+                                                ))}
+                                            </>
+                                        }
+                                        lines={[
+                                            <span>
+                                                {contact.phone} · <s-badge tone={consentTone(contact.consent_status)}>{consentLabel(contact.consent_status)}</s-badge>
+                                            </span>,
+                                            <span>
+                                                {contact.orders_count.toLocaleString()} orders · {formatMoney(contact.total_spend_cents, currency)}
+                                            </span>,
+                                        ]}
+                                    />
+                                ))}
+                                {list.hasNextPage ? (
+                                    <div style={{ display: 'grid' }}>
+                                        <s-button
+                                            variant="tertiary"
+                                            onClick={() => list.fetchNextPage()}
+                                            loading={list.isFetchingNextPage || undefined}
+                                        >
+                                            Load more
+                                        </s-button>
+                                    </div>
+                                ) : null}
+                            </MobileCardList>
                         ) : (
                             <div style={{ overflowX: 'auto' }}>
                                 <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 14 }}>

@@ -16,6 +16,8 @@ import {
 } from './carts/api';
 import { checkoutName, codBadge, itemsSummary, orderName, orderNumber, recoveredCaption, whatsappBadge } from './carts/format';
 import { SendRecoveryModal, type SendTarget } from './carts/SendRecoveryModal';
+import { MobileCard, MobileCardList } from '../components/MobileCard';
+import { useIsMobile } from '../lib/responsive';
 
 const th: CSSProperties = { padding: '8px 10px', fontWeight: 600, whiteSpace: 'nowrap' };
 const td: CSSProperties = { padding: '10px', verticalAlign: 'top' };
@@ -60,7 +62,7 @@ export default function Carts() {
 
     return (
         <s-page heading="Carts & orders" inlineSize="large">
-            <s-button slot="primaryAction" onClick={sync} loading={backfill.isPending || undefined}>
+            <s-button slot="secondary-actions" onClick={sync} loading={backfill.isPending || undefined}>
                 Sync from Shopify
             </s-button>
             <s-button slot="secondary-actions" onClick={() => navigate('/automations')}>
@@ -175,6 +177,7 @@ function LoadMore({ query }: { query: InfiniteLike<unknown> }) {
 
 function AbandonedTable({ query, onMessage }: { query: InfiniteLike<Checkout>; onMessage: (target: SendTarget) => void }) {
     const rows = rowsOf(query);
+    const isMobile = useIsMobile();
     return (
         <ListState
             query={query}
@@ -183,6 +186,42 @@ function AbandonedTable({ query, onMessage }: { query: InfiniteLike<Checkout>; o
                 body: 'When a shopper starts checkout and doesn’t finish, it shows here so you can win the sale back over WhatsApp.',
             }}
         >
+            {isMobile ? (
+                <MobileCardList>
+                    {rows.map((c) => {
+                        const badge = whatsappBadge(c);
+                        const items = itemsSummary(c.line_items);
+                        return (
+                            <MobileCard
+                                key={c.id}
+                                title={checkoutName(c)}
+                                lines={[
+                                    <span>
+                                        {c.phone ?? 'No phone number'} · <s-badge tone={badge.tone}>{badge.label}</s-badge>
+                                    </span>,
+                                    `${items.text} · ${formatMoney(c.total_cents, c.currency)} · ${c.abandoned_at ? relTime(c.abandoned_at) : '—'}`,
+                                ]}
+                                trailing={
+                                    <s-button
+                                        variant="secondary"
+                                        disabled={!c.wa_id || undefined}
+                                        onClick={() =>
+                                            onMessage({
+                                                id: c.id,
+                                                name: checkoutName(c),
+                                                subtitle: [c.phone, items.text].filter(Boolean).join(' · '),
+                                                kind: 'recovery',
+                                            })
+                                        }
+                                    >
+                                        {c.contacted ? 'Message again' : 'Message'}
+                                    </s-button>
+                                }
+                            />
+                        );
+                    })}
+                </MobileCardList>
+            ) : (
             <div style={{ overflowX: 'auto' }}>
                 <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 14 }}>
                     <thead>
@@ -233,6 +272,7 @@ function AbandonedTable({ query, onMessage }: { query: InfiniteLike<Checkout>; o
                     </tbody>
                 </table>
             </div>
+            )}
             <LoadMore query={query} />
         </ListState>
     );
@@ -248,6 +288,7 @@ function OrdersTable({
     onConfirm?: (target: SendTarget) => void;
 }) {
     const rows = rowsOf(query);
+    const isMobile = useIsMobile();
     return (
         <ListState
             query={query}
@@ -258,6 +299,43 @@ function OrdersTable({
                     : 'Orders sync here from Shopify so you can send updates over WhatsApp.',
             }}
         >
+            {isMobile ? (
+                <MobileCardList>
+                    {rows.map((o) => {
+                        const badge = codBadge(o.cod_status);
+                        return (
+                            <MobileCard
+                                key={o.id}
+                                title={orderName(o)}
+                                lines={[
+                                    `${orderNumber(o)} · ${formatMoney(o.total_cents, o.currency)}`,
+                                    <span>
+                                        {cod ? <s-badge tone={badge.tone}>{badge.label}</s-badge> : o.financial_status ?? '—'} · {o.fulfillment_status ?? 'Unfulfilled'}
+                                    </span>,
+                                ]}
+                                trailing={
+                                    cod ? (
+                                        <s-button
+                                            variant="secondary"
+                                            disabled={!o.wa_id || o.cod_status === 'confirmed' || undefined}
+                                            onClick={() =>
+                                                onConfirm?.({
+                                                    id: o.id,
+                                                    name: orderName(o),
+                                                    subtitle: [o.phone, orderNumber(o)].filter(Boolean).join(' · '),
+                                                    kind: 'cod',
+                                                })
+                                            }
+                                        >
+                                            {o.cod_status === 'pending' ? 'Resend' : 'Request confirmation'}
+                                        </s-button>
+                                    ) : undefined
+                                }
+                            />
+                        );
+                    })}
+                </MobileCardList>
+            ) : (
             <div style={{ overflowX: 'auto' }}>
                 <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 14 }}>
                     <thead>
@@ -311,6 +389,7 @@ function OrdersTable({
                     </tbody>
                 </table>
             </div>
+            )}
             <LoadMore query={query} />
         </ListState>
     );

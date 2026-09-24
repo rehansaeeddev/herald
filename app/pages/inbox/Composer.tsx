@@ -33,9 +33,11 @@ export function Composer({
         event.target.value = ''; // allow re-picking the same file
     }
 
+    // Inside the window: show the useful time-left hint. Outside it, the Thread's
+    // banner already explains the state — don't repeat the same warning here.
     const hint = windowOpen
         ? `${windowLabel(windowExpiresAt) ?? 'Some time'} left in the customer-service window · free-form replies allowed.`
-        : 'Outside the 24-hour window — free-form replies may not deliver until the customer messages again.';
+        : null;
 
     function submit() {
         const el = textRef.current;
@@ -59,7 +61,7 @@ export function Composer({
     return (
         <div style={{ borderTop: '1px solid var(--p-color-border, #e1e1e1)' }}>
             <div style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 12 }}>
-                <s-text color="subdued">{hint}</s-text>
+                {hint ? <s-text color="subdued">{hint}</s-text> : null}
 
                 <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
                     <s-button variant="tertiary" command="show" commandFor={templateModalId}>

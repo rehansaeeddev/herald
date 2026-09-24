@@ -8,6 +8,8 @@ import { toastError, toastSuccess } from '../lib/toast';
 import { useAutomations } from './automations/api';
 import { CreateAutomationModal } from './automations/CreateAutomationModal';
 import { delayLabel, rateLabel, statusBadge, statusRank, triggerLabel } from './automations/format';
+import { MobileCard, MobileCardList } from '../components/MobileCard';
+import { useIsMobile } from '../lib/responsive';
 
 const th: CSSProperties = { padding: '8px 10px', fontWeight: 600, whiteSpace: 'nowrap' };
 const td: CSSProperties = { padding: '10px', verticalAlign: 'top' };
@@ -27,6 +29,7 @@ function isConfigured(a: Automation): boolean {
 export default function Automations() {
     const { data, isLoading, isError } = useAutomations();
     const navigate = useNavigate();
+    const isMobile = useIsMobile();
     const queryClient = useQueryClient();
     const [createOpen, setCreateOpen] = useState(false);
 
@@ -49,7 +52,7 @@ export default function Automations() {
 
     return (
         <s-page heading="Automations" inlineSize="large">
-            <s-button slot="primaryAction" onClick={() => setCreateOpen(true)}>
+            <s-button slot="secondary-actions" onClick={() => setCreateOpen(true)}>
                 Create automation
             </s-button>
             <s-paragraph color="subdued">Repeatable WhatsApp sequences that send when something happens — an order, a fulfilment, an abandoned cart.</s-paragraph>
@@ -77,6 +80,19 @@ export default function Automations() {
                             <s-button variant="primary" onClick={() => setCreateOpen(true)}>Create automation</s-button>
                         </s-stack>
                     </div>
+                ) : isMobile ? (
+                    <MobileCardList>
+                        {sorted.map((a) => (
+                            <Row
+                                key={a.id}
+                                mobile
+                                automation={a}
+                                busy={toggle.isPending}
+                                onOpen={() => navigate(`/automations/${a.id}`)}
+                                onToggle={(on) => toggle.mutate({ id: a.id, on })}
+                            />
+                        ))}
+                    </MobileCardList>
                 ) : (
                     <div style={{ overflowX: 'auto' }}>
                         <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 14 }}>
@@ -105,35 +121,51 @@ export default function Automations() {
     );
 }
 
-function Row({ automation, busy, onOpen, onToggle }: { automation: Automation; busy: boolean; onOpen: () => void; onToggle: (on: boolean) => void }) {
+function Row({ automation, busy, onOpen, onToggle, mobile }: { automation: Automation; busy: boolean; onOpen: () => void; onToggle: (on: boolean) => void; mobile?: boolean }) {
     const badge = statusBadge(automation);
     const configured = isConfigured(automation);
     const steps = automation.steps.length || (automation.config?.templateName ? 1 : 0);
     const firstDelay = automation.steps[0]?.delay_minutes ?? (automation.config?.delayMinutes as number | undefined) ?? 0;
+    const meta = `${triggerLabel(automation.trigger)} · ${steps} step${steps === 1 ? '' : 's'}${steps ? ` · ${delayLabel(firstDelay)}` : ''}`;
+    const sent = automation.sent_count ? automation.sent_count.toLocaleString() : '—';
+    const delivered = automation.sent_count ? rateLabel(automation.delivered_count, automation.sent_count) : '—';
+    const read = automation.delivered_count ? rateLabel(automation.read_count, automation.delivered_count) : '—';
+
+    const action = !automation.trigger_supported ? (
+        <s-button variant="tertiary" onClick={onOpen}>Fix</s-button>
+    ) : !configured ? (
+        <s-button variant="tertiary" onClick={onOpen}>Set up</s-button>
+    ) : automation.status === 'active' ? (
+        <s-button variant="tertiary" loading={busy || undefined} onClick={() => onToggle(false)}>Turn off</s-button>
+    ) : (
+        <s-button variant="tertiary" loading={busy || undefined} onClick={() => onToggle(true)}>Turn on</s-button>
+    );
+
+    if (mobile) {
+        return (
+            <MobileCard
+                onClick={onOpen}
+                title={automation.name}
+                lines={[
+                    <span><s-badge tone={badge.tone}>{badge.label}</s-badge> · {meta}</span>,
+                    `Sent ${sent} · Delivered ${delivered} · Read ${read}`,
+                ]}
+                trailing={action}
+            />
+        );
+    }
 
     return (
         <tr style={{ borderBottom: '1px solid var(--p-color-border, #f1f1f1)' }}>
             <td style={{ ...td, cursor: 'pointer' }} onClick={onOpen}>
                 <div style={{ fontWeight: 600 }}>{automation.name}</div>
-                <div style={{ color: '#6d7175', fontSize: 13 }}>
-                    {triggerLabel(automation.trigger)} · {steps} step{steps === 1 ? '' : 's'}{steps ? ` · ${delayLabel(firstDelay)}` : ''}
-                </div>
+                <div style={{ color: '#6d7175', fontSize: 13 }}>{meta}</div>
             </td>
             <td style={td}><s-badge tone={badge.tone}>{badge.label}</s-badge></td>
-            <td style={{ ...td, textAlign: 'right' }}>{automation.sent_count ? automation.sent_count.toLocaleString() : '—'}</td>
-            <td style={{ ...td, textAlign: 'right', color: '#6d7175' }}>{automation.sent_count ? rateLabel(automation.delivered_count, automation.sent_count) : '—'}</td>
-            <td style={{ ...td, textAlign: 'right', color: '#6d7175' }}>{automation.delivered_count ? rateLabel(automation.read_count, automation.delivered_count) : '—'}</td>
-            <td style={{ ...td, textAlign: 'right', whiteSpace: 'nowrap' }}>
-                {!automation.trigger_supported ? (
-                    <s-button variant="tertiary" onClick={onOpen}>Fix</s-button>
-                ) : !configured ? (
-                    <s-button variant="tertiary" onClick={onOpen}>Set up</s-button>
-                ) : automation.status === 'active' ? (
-                    <s-button variant="tertiary" loading={busy || undefined} onClick={() => onToggle(false)}>Turn off</s-button>
-                ) : (
-                    <s-button variant="tertiary" loading={busy || undefined} onClick={() => onToggle(true)}>Turn on</s-button>
-                )}
-            </td>
+            <td style={{ ...td, textAlign: 'right' }}>{sent}</td>
+            <td style={{ ...td, textAlign: 'right', color: '#6d7175' }}>{delivered}</td>
+            <td style={{ ...td, textAlign: 'right', color: '#6d7175' }}>{read}</td>
+            <td style={{ ...td, textAlign: 'right', whiteSpace: 'nowrap' }}>{action}</td>
         </tr>
     );
 }

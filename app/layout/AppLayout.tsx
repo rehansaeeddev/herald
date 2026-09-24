@@ -1,6 +1,7 @@
 import { type MouseEvent } from 'react';
-import { Outlet, useNavigate } from 'react-router';
+import { Outlet, useLocation, useNavigate } from 'react-router';
 
+import { RouteBoundary } from '../components/RouteBoundary';
 import { SessionNotices } from '../components/SessionNotices';
 
 /**
@@ -30,6 +31,7 @@ const NAV_ITEMS: { to: string; label: string; home?: boolean }[] = [
 
 export function AppLayout() {
     const navigate = useNavigate();
+    const location = useLocation();
 
     /**
      * <ui-nav-menu> renders plain <a> tags; a normal click reloads the whole SPA.
@@ -75,7 +77,11 @@ export function AppLayout() {
             </ui-nav-menu>
 
             <SessionNotices />
-            <Outlet />
+            {/* Per-route boundary: a failing page shows a Retry instead of leaving
+                the previous page up. Keyed so navigating away always recovers. */}
+            <RouteBoundary resetKey={location.key}>
+                <Outlet />
+            </RouteBoundary>
         </>
     );
 }

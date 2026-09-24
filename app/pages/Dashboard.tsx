@@ -3,6 +3,7 @@ import { Link } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
 
 import { Dot } from '../components/Dot';
+import { ActivityTimeline } from '../components/ActivityTimeline';
 import { setupComplete, useSetupStatus } from '../lib/hooks/useSetupStatus';
 import {
     useDashboardMetrics,
@@ -14,7 +15,7 @@ import {
     type Metrics,
 } from './dashboard/api';
 import { TestMessageModal } from './dashboard/TestMessageModal';
-import { count, percent, relTime } from './dashboard/format';
+import { count, percent } from './dashboard/format';
 
 const tilesGrid: CSSProperties = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 16 };
 const cardsGrid: CSSProperties = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 16 };
@@ -58,7 +59,7 @@ export default function Dashboard() {
         <s-page heading={heading}>
             {/* The original fired a fake "Test message queued for delivery." toast —
                 nothing was sent. This opens a real send modal instead. */}
-            <s-button slot="primaryAction" onClick={() => setTestOpen(true)}>
+            <s-button slot="secondary-actions" onClick={() => setTestOpen(true)}>
                 Send test message
             </s-button>
             {!setupDone ? (
@@ -405,19 +406,7 @@ function RecentActivity({ items, loading, error }: { items: Array<{ id: string; 
             </s-box>
         );
     }
-    return (
-        <s-stack direction="block" gap="small-200">
-            {items.map((item) => (
-                <s-stack key={item.id} direction="inline" justifyContent="space-between" alignItems="center" gap="small">
-                    <s-stack direction="inline" alignItems="center" gap="small-200">
-                        <Dot tone={item.tone} />
-                        <s-text>{item.text}</s-text>
-                    </s-stack>
-                    <s-text color="subdued">{relTime(item.created_at)}</s-text>
-                </s-stack>
-            ))}
-        </s-stack>
-    );
+    return <ActivityTimeline items={items} />;
 }
 
 function TopAutomations({ items, loading }: { items: Array<{ id: string; name: string; sends: number }>; loading: boolean }) {
