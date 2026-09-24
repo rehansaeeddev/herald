@@ -63,8 +63,18 @@ declare module 'react' {
 
 declare global {
     interface Window {
-        shopify?: Record<string, unknown>;
+        // App Bridge (CDN) attaches this. `idToken()` returns the current session
+        // token; used by the dev-only nav-stall diagnostic to record whether the
+        // token request resolves during a stall.
+        shopify?: { idToken?: () => Promise<string> } & Record<string, unknown>;
     }
+
+    /**
+     * Compile-time flag (vite `define`): true in dev builds (`dev:serve` runs
+     * `--mode development`), false in `npm run build` so the diagnostic is
+     * dead-stripped from production.
+     */
+    const __HERALD_DIAG__: boolean;
 }
 
 export {};

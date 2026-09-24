@@ -4,7 +4,7 @@
     "type": "module",
     "scripts": {
         "build": "vite build",
-        "dev:serve": "vite build --watch",
+        "dev:serve": "vite build --watch --mode development",
         "typecheck": "tsc --noEmit",
         "test": "vitest run",
         "test:watch": "vitest",
