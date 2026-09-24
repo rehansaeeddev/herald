@@ -4,6 +4,8 @@ import { useNavigate } from 'react-router';
 import { useCampaignMetrics, useCampaigns, type Campaign, type CampaignStatus } from './campaigns/api';
 import { audienceLine, statusBadge } from './campaigns/format';
 import { CreateCampaignModal } from './campaigns/CreateCampaignModal';
+import { MobileCard, MobileCardList } from '../components/MobileCard';
+import { useIsMobile } from '../lib/responsive';
 
 const th: CSSProperties = { padding: '8px 10px', fontWeight: 600, whiteSpace: 'nowrap' };
 const td: CSSProperties = { padding: '10px', verticalAlign: 'top' };
@@ -26,6 +28,7 @@ export default function Campaigns() {
     const { data, isLoading, isError } = useCampaigns();
     const metrics = useCampaignMetrics();
     const navigate = useNavigate();
+    const isMobile = useIsMobile();
     const [tab, setTab] = useState(0);
     const [createOpen, setCreateOpen] = useState(false);
 
@@ -98,6 +101,25 @@ export default function Campaigns() {
                     </div>
                 ) : visible.length === 0 ? (
                     <s-text color="subdued">No campaigns in this tab.</s-text>
+                ) : isMobile ? (
+                    <MobileCardList>
+                        {visible.map((campaign) => {
+                            const badge = statusBadge(campaign.status);
+                            return (
+                                <MobileCard
+                                    key={campaign.id}
+                                    onClick={() => navigate(`/campaigns/${campaign.id}`)}
+                                    title={campaign.name}
+                                    lines={[
+                                        <span>
+                                            <s-badge tone={badge.tone}>{badge.label}</s-badge> · {audienceLine(campaign)}
+                                        </span>,
+                                        campaign.updated_at ? new Date(campaign.updated_at).toLocaleDateString() : '—',
+                                    ]}
+                                />
+                            );
+                        })}
+                    </MobileCardList>
                 ) : (
                     <div style={{ overflowX: 'auto' }}>
                         <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 14 }}>
