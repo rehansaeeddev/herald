@@ -2,8 +2,7 @@ import { useState } from 'react';
 import { useInfiniteQuery } from '@tanstack/react-query';
 
 import { api } from '../lib/api';
-import { Dot } from '../components/Dot';
-import { relTime } from './dashboard/format';
+import { ActivityTimeline } from '../components/ActivityTimeline';
 
 interface ActivityItem {
     id: string;
@@ -96,22 +95,8 @@ export default function Activity() {
                             </s-stack>
                         </s-box>
                     ) : (
-                        <s-stack direction="block" gap="small">
-                            {items.map((item) => (
-                                <s-stack
-                                    key={item.id}
-                                    direction="inline"
-                                    justifyContent="space-between"
-                                    alignItems="start"
-                                    gap="small"
-                                >
-                                    <s-stack direction="inline" alignItems="start" gap="small-200">
-                                        <Dot tone={item.tone} />
-                                        <s-text>{item.text}</s-text>
-                                    </s-stack>
-                                    <s-text color="subdued">{relTime(item.created_at)}</s-text>
-                                </s-stack>
-                            ))}
+                        <s-stack direction="block" gap="base">
+                            <ActivityTimeline items={items} />
 
                             {hasNextPage ? (
                                 <div>
