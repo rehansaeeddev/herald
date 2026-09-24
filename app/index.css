@@ -10,3 +10,31 @@ body,
 dialog::backdrop {
     background: rgba(0, 0, 0, 0.4);
 }
+
+/* -------------------------------------------------------------------------
+   Shared responsive rules. Everything here is gated to phone/tablet widths,
+   so the desktop layout (>= 1024px) is byte-for-byte unchanged. Breakpoints
+   mirror lib/responsive.ts (MOBILE_MAX 767, TABLET_MAX 1023).
+   ------------------------------------------------------------------------- */
+
+/* Long URLs / phone numbers (chat bubbles, previews) must wrap, never overflow. */
+.herald-wrap-anywhere {
+    overflow-wrap: anywhere;
+    word-break: break-word;
+}
+
+/* Sticky bottom bars must clear the iOS home indicator. */
+.herald-safe-bottom {
+    padding-bottom: env(safe-area-inset-bottom);
+}
+
+@media (max-width: 767px) {
+    /* iOS zooms the whole page when a focused field is < 16px. Force 16px on
+       phones only (overrides inline font-size on our light-DOM inputs; Polaris
+       web-component fields manage their own sizing inside shadow DOM). */
+    input,
+    select,
+    textarea {
+        font-size: 16px !important;
+    }
+}

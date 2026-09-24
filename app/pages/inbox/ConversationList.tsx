@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type UIEvent } from 'react';
 
 import { useDebouncedValue } from '../../lib/useDebouncedValue';
+import { MOBILE_MAX } from '../../lib/responsive';
 import { Avatar } from '../../components/Avatar';
 import { Dot } from '../../components/Dot';
 import { relativeTime } from './format';
@@ -46,7 +47,7 @@ export function ConversationList({
     // deep link (?c=), and not at narrow widths (show the list first there).
     const autoSelected = useRef(false);
     useEffect(() => {
-        if (!autoSelected.current && !activeId && conversations.length > 0 && window.innerWidth >= 768) {
+        if (!autoSelected.current && !activeId && conversations.length > 0 && window.innerWidth > MOBILE_MAX) {
             autoSelected.current = true;
             onSelect(conversations[0].id);
         }

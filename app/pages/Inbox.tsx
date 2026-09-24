@@ -1,12 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 
 import { ConversationList } from './inbox/ConversationList';
 import { ContextPanel } from './inbox/ContextPanel';
 import { NewConversationModal } from './inbox/NewConversationModal';
 import { Thread } from './inbox/Thread';
-
-const NARROW = 768;
+import { useIsMobile } from '../lib/responsive';
 
 /**
  * Inbox — the three-pane WhatsApp shell (conversation list | thread | customer
@@ -19,13 +18,7 @@ export default function Inbox() {
     const navigate = useNavigate();
     const activeId = searchParams.get('c');
     const [newOpen, setNewOpen] = useState(false);
-    const [narrow, setNarrow] = useState(() => typeof window !== 'undefined' && window.innerWidth < NARROW);
-
-    useEffect(() => {
-        const onResize = () => setNarrow(window.innerWidth < NARROW);
-        window.addEventListener('resize', onResize);
-        return () => window.removeEventListener('resize', onResize);
-    }, []);
+    const narrow = useIsMobile();
 
     function setActive(id: string | null) {
         setSearchParams(

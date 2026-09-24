@@ -1,6 +1,6 @@
 import { Navigate, useNavigate, useParams } from 'react-router';
 
-import { useMediaQuery } from '../lib/hooks/useMediaQuery';
+import { useIsMobile } from '../lib/responsive';
 import { useSettings } from './settings/api';
 import { categoryMeta, DEFAULT_CATEGORY } from './settings/categories';
 import { CategoryContent } from './settings/SettingsCategory';
@@ -17,7 +17,7 @@ const cardBorder = '1px solid var(--p-color-border, #e1e1e1)';
 export default function Settings() {
     const { category } = useParams();
     const navigate = useNavigate();
-    const isMobile = useMediaQuery('(max-width: 768px)');
+    const isMobile = useIsMobile();
     const { data, isLoading, isError } = useSettings();
 
     const meta = categoryMeta(category);
