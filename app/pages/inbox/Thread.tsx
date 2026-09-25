@@ -21,6 +21,8 @@ import {
     useThread,
     type ApiMessage,
     type ApiTemplate,
+    type ContactsPayload,
+    type LocationPayload,
     type ReplyPayload,
 } from './api';
 
@@ -355,6 +357,12 @@ function PendingBubble({ message, onRetry }: { message: PendingMessage; onRetry:
 }
 
 function MessageBody({ message }: { message: ApiMessage }) {
+    if (message.type === 'location' && message.payload) {
+        return <LocationBody payload={message.payload as LocationPayload} />;
+    }
+    if (message.type === 'contacts' && message.payload) {
+        return <ContactsBody payload={message.payload as ContactsPayload} />;
+    }
     if (message.media_id && message.media_type === 'image') {
         return <MediaImage id={message.media_id} />;
     }
@@ -362,6 +370,47 @@ function MessageBody({ message }: { message: ApiMessage }) {
         return <s-badge>{`${message.media_type ?? 'file'} attachment`}</s-badge>;
     }
     return <span>{message.body ?? (message.template_name ? `Template: ${message.template_name}` : '')}</span>;
+}
+
+function LocationBody({ payload }: { payload: LocationPayload }) {
+    const label = payload.name || payload.address || 'Shared location';
+    const hasCoords = payload.latitude != null && payload.longitude != null;
+    const maps = hasCoords ? `https://www.google.com/maps/search/?api=1&query=${payload.latitude},${payload.longitude}` : undefined;
+    return (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+            <span style={{ fontWeight: 600 }}>📍 {label}</span>
+            {payload.address && payload.address !== label ? (
+                <span style={{ color: '#6d7175', fontSize: 13 }}>{payload.address}</span>
+            ) : null}
+            {maps ? (
+                <s-link href={maps} target="_blank">
+                    Open in Maps
+                </s-link>
+            ) : null}
+        </div>
+    );
+}
+
+function ContactsBody({ payload }: { payload: ContactsPayload }) {
+    const cards = payload.contacts ?? [];
+    return (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            {cards.map((card, i) => (
+                <div key={i} style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                    <span style={{ fontWeight: 600 }}>👤 {card.name || 'Contact'}</span>
+                    {(card.phones ?? []).map((phone, j) => {
+                        // wa.me needs digits only; fall back to the raw number stripped.
+                        const wa = phone.wa_id ?? phone.phone.replace(/[^0-9]/g, '');
+                        return (
+                            <s-link key={j} href={`https://wa.me/${wa}`} target="_blank">
+                                {phone.phone}
+                            </s-link>
+                        );
+                    })}
+                </div>
+            ))}
+        </div>
+    );
 }
 
 function Placeholder({ text }: { text: string }) {

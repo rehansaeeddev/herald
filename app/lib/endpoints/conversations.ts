@@ -57,11 +57,31 @@ export interface ApiMessage {
     media_filename: string | null;
     /** A customer's reaction attached to this message (👍 …); null if none — item 55. */
     reaction_emoji: string | null;
+    /** Structured data for location / contacts messages; null otherwise — item 56. */
+    payload: LocationPayload | ContactsPayload | null;
     status: string;
     error_reason: string | null;
     wa_message_id: string | null;
     sent_at: string | null;
     created_at: string | null;
+}
+
+/** A shared pin (item 56). Fields are best-effort — a bare pin has only coords. */
+export interface LocationPayload {
+    latitude?: number;
+    longitude?: number;
+    name?: string;
+    address?: string;
+}
+
+export interface ContactCard {
+    name?: string;
+    phones?: { phone: string; wa_id?: string }[];
+}
+
+/** One or more shared contact cards (item 56). */
+export interface ContactsPayload {
+    contacts: ContactCard[];
 }
 
 interface Cursor {

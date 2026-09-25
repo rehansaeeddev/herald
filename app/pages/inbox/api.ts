@@ -23,7 +23,7 @@ import {
 import { listTemplates } from '../../lib/endpoints/templates';
 import { getAiStatus, suggestReply } from '../../lib/endpoints/ai';
 
-export type { ApiContact, ApiConversation, ApiMessage, ListPage, ThreadPage, ReplyPayload, CustomerHit } from '../../lib/endpoints/conversations';
+export type { ApiContact, ApiConversation, ApiMessage, ListPage, ThreadPage, ReplyPayload, CustomerHit, LocationPayload, ContactsPayload, ContactCard } from '../../lib/endpoints/conversations';
 
 // Template shape lives in one place (lib/endpoints/templates.ts). The picker
 // reads a subset of `Template`; these aliases keep its existing import sites.
