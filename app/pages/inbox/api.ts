@@ -15,6 +15,7 @@ import {
     replyToConversation,
     resolveConversation,
     searchCustomers,
+    setConversationAiPause,
     setConversationOptIn,
     type ApiContact,
     type ReplyPayload,
@@ -35,6 +36,8 @@ export interface ListFilters {
     /** Only sent when >= 3 chars (the server also enforces the minimum). */
     search?: string;
     unread?: true;
+    /** AI review filters (item 63). */
+    ai?: 'needs_you' | 'answered';
 }
 
 export function useConversations(filters: ListFilters) {
@@ -124,6 +127,15 @@ export function useAiStatus() {
 export function useSuggestReply() {
     return useMutation({
         mutationFn: (id: string) => suggestReply(id),
+    });
+}
+
+/** Pause or resume the bot on one conversation (item 63). */
+export function useAiPause() {
+    const queryClient = useQueryClient();
+    return useMutation({
+        mutationFn: (vars: { id: string; paused: boolean }) => setConversationAiPause(vars.id, vars.paused),
+        onSuccess: (_result, vars) => queryClient.invalidateQueries({ queryKey: ['thread', vars.id] }),
     });
 }
 

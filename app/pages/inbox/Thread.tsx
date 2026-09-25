@@ -13,6 +13,7 @@ import { formatTime } from './format';
 import { PANE_HEADER_STYLE, PANE_STYLE, SCROLL_STYLE } from './styles';
 import {
     displayName,
+    useAiPause,
     useAiStatus,
     useMarkRead,
     useReply,
@@ -39,6 +40,7 @@ export function Thread({ conversationId }: { conversationId: string | null }) {
     const markRead = useMarkRead();
     const reply = useReply();
     const aiStatus = useAiStatus();
+    const aiPause = useAiPause();
     const queryClient = useQueryClient();
 
     const pages = data?.pages ?? [];
@@ -181,6 +183,23 @@ export function Thread({ conversationId }: { conversationId: string | null }) {
                         {adminId ? (
                             <s-button variant="tertiary" icon="external" href={`shopify://admin/customers/${adminId}`} target="_blank">
                                 View profile
+                            </s-button>
+                        ) : null}
+                        {aiStatus.data?.enabled ? (
+                            <s-button
+                                variant="tertiary"
+                                onClick={() =>
+                                    aiPause.mutate(
+                                        { id: conversation.id, paused: !conversation.ai_paused },
+                                        {
+                                            onSuccess: () => toastSuccess(conversation.ai_paused ? 'AI resumed for this chat.' : 'AI paused for this chat.'),
+                                            onError: () => toastError('Could not update the assistant.'),
+                                        },
+                                    )
+                                }
+                                loading={aiPause.isPending || undefined}
+                            >
+                                {conversation.ai_paused ? 'Resume AI' : 'Pause AI'}
                             </s-button>
                         ) : null}
                         <s-button
