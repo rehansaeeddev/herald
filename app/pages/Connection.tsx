@@ -7,6 +7,7 @@ import { clearReauth } from '../lib/reauth';
 import { toastError, toastSuccess } from '../lib/toast';
 import { ConnectionStatusBadge } from '../components/ConnectionStatusBadge';
 import { EmbeddedSignupButton } from '../components/EmbeddedSignupButton';
+import { useIsMobile } from '../lib/responsive';
 
 interface SignupResult {
     code?: string;
@@ -384,13 +385,14 @@ function ConnectOptions({
     configId: string;
     onResult: (result: SignupResult) => void;
 }) {
+    const isMobile = useIsMobile();
     return (
         <s-stack direction="block" gap="base">
             <s-paragraph color="subdued">
                 Choose how to connect. Both use Meta's secure popup — no developer console and no tokens to copy.
             </s-paragraph>
 
-            <s-grid gridTemplateColumns="1fr 1fr" gap="base">
+            <s-grid gridTemplateColumns={isMobile ? '1fr' : '1fr 1fr'} gap="base">
                 <s-box border="base" borderRadius="base" padding="base">
                     <s-stack direction="block" gap="small" alignItems="start">
                         <s-badge>Most common</s-badge>

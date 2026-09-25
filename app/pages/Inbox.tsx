@@ -6,7 +6,7 @@ import { ContextPanel } from './inbox/ContextPanel';
 import { InboxAiControls } from './inbox/InboxAiControls';
 import { NewConversationModal } from './inbox/NewConversationModal';
 import { Thread } from './inbox/Thread';
-import { useIsMobile } from '../lib/responsive';
+import { useIsMobile, useIsTablet } from '../lib/responsive';
 
 /**
  * Inbox — the three-pane WhatsApp shell (conversation list | thread | customer
@@ -20,6 +20,10 @@ export default function Inbox() {
     const activeId = searchParams.get('c');
     const [newOpen, setNewOpen] = useState(false);
     const narrow = useIsMobile();
+    // On a tablet the list (340) + context (320) fixed panes would crush the
+    // thread to ~100px, so drop the context pane there — it's still reachable via
+    // "View profile" in the thread header (responsive Group 5).
+    const tablet = useIsTablet();
 
     function setActive(id: string | null) {
         setSearchParams(
@@ -72,7 +76,7 @@ export default function Inbox() {
                         <div style={{ flex: 1, minWidth: 0, display: 'flex' }}>
                             <Thread conversationId={activeId} />
                         </div>
-                        {activeId ? (
+                        {activeId && !tablet ? (
                             <div style={{ flex: '0 0 320px', maxWidth: 320, minWidth: 0, display: 'flex' }}>
                                 <ContextPanel conversationId={activeId} />
                             </div>

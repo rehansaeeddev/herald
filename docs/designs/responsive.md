@@ -47,6 +47,52 @@ Bulk selection, search, filters and "Load more" keep working in the card layout
 (see §filters and §toolbars). "Load more" is a full-width, 44px-tall button on
 mobile.
 
+## Toolbars & filters (Group 3)
+
+List-page filter rows — status tabs, a search + sort row, the bulk-action bar —
+used to be `s-stack direction="inline"` rows with no wrap, so they overflowed
+horizontally on phones. They now use the shared `app/components/Toolbar.tsx`: a
+flex row that **wraps** onto more lines when narrow, with **no breakpoint**. Give
+one child `flex: 1 1 240px` (the search field) and it takes the full first line on
+a phone, pushing sort/buttons to wrap below, while still sharing the row inline on
+a wide screen. Applied to Contacts and Templates; Campaigns / Automations / Carts
+already wrapped their filter rows.
+
+## Modals (Group 4)
+
+The shared `app/components/Modal.tsx` (native `<dialog>`) is a **centred card on
+tablet/desktop** but **full-bleed on phones** (`100vw × 100dvh`, no radius) — a
+520–760px card clamped to `92vw` was an awkward centred sliver. It's a flex
+column: a **pinned header** and a **scrollable body** inside a bounded height
+(`85vh` desktop / `100dvh` mobile), so long forms scroll cleanly instead of
+clipping or growing the whole dialog. All modals inherit this; no caller changes.
+*Optional follow-up:* a dedicated sticky-footer slot for the action buttons (they
+currently sit at the end of the scrollable body).
+
+## Per-page pass (Group 5)
+
+Fixes for concrete narrow-width breakage beyond the list pages:
+
+- **Inbox** collapses its 3-pane shell to one pane on phones (list, or the open
+  thread with a back link). On **tablet** the fixed list (340) + context (320)
+  panes would crush the thread to ~100px, so the **context pane is dropped on
+  tablet** — still reachable via "View profile" in the thread header.
+- **Two-column `s-grid`s stack to one column on phones**: the connect-options
+  cards (Connection) and the Category/Language selects (TemplateEditor +
+  `TemplateCoreFields`).
+- **Template editor button rows** use `Toolbar` so the label + text/value inputs
+  + remove button wrap instead of overflowing.
+- The remaining pages (Dashboard, Analytics, Billing, Activity, Wizard,
+  CampaignDetail) rely on Polaris `s-page` / `s-section` / auto-fit metric grids,
+  which reflow on their own; no fixed-width breakage was found.
+
+## Verification (Group 6 — deferred)
+
+A Playwright responsive smoke suite (375 / 768 / 1280) was **deferred** to keep
+the pre-launch scope lean and avoid adding a browser-based CI job. Until then,
+responsive changes are verified by hand plus the Vitest unit suite. Re-open this
+as its own group when the e2e toolchain is warranted.
+
 ## Patterns
 
 - **Prefer CSS/media queries and Polaris primitives** (`s-stack` wrap, `s-grid`,

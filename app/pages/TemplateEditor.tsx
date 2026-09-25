@@ -5,7 +5,9 @@ import { ApiError } from '../lib/api';
 import { toastError, toastSuccess } from '../lib/toast';
 import { Select } from '../components/Select';
 import { TextInput } from '../components/TextInput';
+import { Toolbar } from '../components/Toolbar';
 import { WhatsAppPhonePreview } from '../components/WhatsAppPhonePreview';
+import { useIsMobile } from '../lib/responsive';
 import {
     BUTTON_TYPE_LABEL,
     BUTTON_VALUE_FIELD,
@@ -73,6 +75,7 @@ function EditorForm({ id, template }: { id: string; template: ApiTemplate }) {
     const navigate = useNavigate();
     const [searchParams] = useSearchParams();
     const needsExamples = searchParams.get('needs') === 'examples';
+    const isMobile = useIsMobile();
 
     const [name, setName] = useState(template.name);
     const [category, setCategory] = useState(template.category);
@@ -247,7 +250,7 @@ function EditorForm({ id, template }: { id: string; template: ApiTemplate }) {
                                 />
                                 {errors.name ? <s-text color="critical">{errors.name}</s-text> : null}
                             </div>
-                            <s-grid gridTemplateColumns="1fr 1fr" gap="base">
+                            <s-grid gridTemplateColumns={isMobile ? '1fr' : '1fr 1fr'} gap="base">
                                 <Select label="Category" value={category} onChange={setCategory} options={CATEGORY_OPTIONS} />
                                 <Select label="Language" value={language} onChange={setLanguage} options={LANGUAGE_OPTIONS} />
                             </s-grid>
@@ -334,22 +337,22 @@ function EditorForm({ id, template }: { id: string; template: ApiTemplate }) {
                                 buttons.map((button, index) => {
                                     const valueField = BUTTON_VALUE_FIELD[button.type];
                                     return (
-                                        <s-stack key={index} direction="inline" gap="small" alignItems="end">
+                                        <Toolbar key={index} align="end">
                                             <div style={{ width: 150, flex: '0 0 auto' }}>
                                                 <s-text color="subdued">{BUTTON_TYPE_LABEL[button.type]}</s-text>
                                             </div>
-                                            <div style={{ flex: 1, minWidth: 160 }}>
+                                            <div style={{ flex: '1 1 160px', minWidth: 160 }}>
                                                 <TextInput label="Button text" value={button.text} onChange={(value) => updateButton(index, { text: value })} />
                                             </div>
                                             {valueField ? (
-                                                <div style={{ flex: 1, minWidth: 160 }}>
+                                                <div style={{ flex: '1 1 160px', minWidth: 160 }}>
                                                     <TextInput label={valueField.label} value={button.value ?? ''} onChange={(value) => updateButton(index, { value })} placeholder={valueField.placeholder} />
                                                 </div>
                                             ) : null}
                                             <s-button variant="tertiary" tone="critical" onClick={() => removeButton(index)}>
                                                 Remove
                                             </s-button>
-                                        </s-stack>
+                                        </Toolbar>
                                     );
                                 })
                             )}
