@@ -312,6 +312,26 @@ function MessageBubble({ message }: { message: ApiMessage }) {
                 <span>{formatTime(message.created_at)}</span>
                 {outgoing ? <MessageTicks status={message.status} /> : null}
             </div>
+            {message.reaction_emoji ? (
+                // The customer's reaction, attached to the message it targets (item 55).
+                <div
+                    style={{ display: 'flex', justifyContent: outgoing ? 'flex-end' : 'flex-start', marginTop: 2 }}
+                    aria-label={`Reacted ${message.reaction_emoji}`}
+                >
+                    <span
+                        style={{
+                            fontSize: 15,
+                            lineHeight: 1,
+                            padding: '2px 6px',
+                            borderRadius: 999,
+                            background: 'var(--p-color-bg-surface-secondary, #f1f1f1)',
+                            border: '1px solid var(--p-color-border, #e1e1e1)',
+                        }}
+                    >
+                        {message.reaction_emoji}
+                    </span>
+                </div>
+            ) : null}
         </Bubble>
     );
 }

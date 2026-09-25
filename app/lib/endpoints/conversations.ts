@@ -50,6 +50,13 @@ export interface ApiMessage {
     media_id: string | null;
     media_type: string | null;
     media_mime: string | null;
+    media_status: 'pending' | 'stored' | 'unavailable' | null;
+    /** A WhatsApp voice note (vs an uploaded audio file) — item 55. */
+    is_voice: boolean;
+    /** A document's original filename, for the download link — item 55. */
+    media_filename: string | null;
+    /** A customer's reaction attached to this message (👍 …); null if none — item 55. */
+    reaction_emoji: string | null;
     status: string;
     error_reason: string | null;
     wa_message_id: string | null;
