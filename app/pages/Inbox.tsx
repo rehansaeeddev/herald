@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router';
 
 import { ConversationList } from './inbox/ConversationList';
 import { ContextPanel } from './inbox/ContextPanel';
+import { InboxAiControls } from './inbox/InboxAiControls';
 import { NewConversationModal } from './inbox/NewConversationModal';
 import { Thread } from './inbox/Thread';
 import { useIsMobile } from '../lib/responsive';
@@ -48,6 +49,8 @@ export default function Inbox() {
             <s-paragraph color="subdued">
                 WhatsApp conversations with your customers. Free-form replies allowed inside the 24-hour service window.
             </s-paragraph>
+
+            <InboxAiControls />
 
             <div style={{ display: 'flex', gap: 16, height: 'calc(100dvh - 210px)', minHeight: 480 }}>
                 {narrow ? (
