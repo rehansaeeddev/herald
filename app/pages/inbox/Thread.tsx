@@ -8,6 +8,8 @@ import { Dot } from '../../components/Dot';
 import { MessageTicks } from '../../components/MessageTicks';
 import { Composer } from './Composer';
 import { MediaImage } from './MediaImage';
+import { MediaAudio, MediaDocument, MediaSticker, MediaVideo } from './MediaAttachment';
+import { mediaNoun, messageKind } from './messageKind';
 import { TemplatePicker } from './TemplatePicker';
 import { formatTime } from './format';
 import { PANE_HEADER_STYLE, PANE_STYLE, SCROLL_STYLE } from './styles';
@@ -357,19 +359,28 @@ function PendingBubble({ message, onRetry }: { message: PendingMessage; onRetry:
 }
 
 function MessageBody({ message }: { message: ApiMessage }) {
-    if (message.type === 'location' && message.payload) {
-        return <LocationBody payload={message.payload as LocationPayload} />;
+    switch (messageKind(message)) {
+        case 'location':
+            return <LocationBody payload={message.payload as LocationPayload} />;
+        case 'contacts':
+            return <ContactsBody payload={message.payload as ContactsPayload} />;
+        case 'media-unavailable':
+            return <s-text color="subdued">{`This ${mediaNoun(message.media_type, message.is_voice)} is no longer available.`}</s-text>;
+        case 'image':
+            return <MediaImage id={message.media_id!} />;
+        case 'sticker':
+            return <MediaSticker id={message.media_id!} />;
+        case 'audio':
+            return <MediaAudio id={message.media_id!} isVoice={message.is_voice} />;
+        case 'video':
+            return <MediaVideo id={message.media_id!} />;
+        case 'document':
+            return <MediaDocument id={message.media_id!} filename={message.media_filename} caption={message.body} />;
+        case 'media-other':
+            return <s-badge>{`${message.media_type ?? 'file'} attachment`}</s-badge>;
+        default:
+            return <span>{message.body ?? (message.template_name ? `Template: ${message.template_name}` : '')}</span>;
     }
-    if (message.type === 'contacts' && message.payload) {
-        return <ContactsBody payload={message.payload as ContactsPayload} />;
-    }
-    if (message.media_id && message.media_type === 'image') {
-        return <MediaImage id={message.media_id} />;
-    }
-    if (message.media_id) {
-        return <s-badge>{`${message.media_type ?? 'file'} attachment`}</s-badge>;
-    }
-    return <span>{message.body ?? (message.template_name ? `Template: ${message.template_name}` : '')}</span>;
 }
 
 function LocationBody({ payload }: { payload: LocationPayload }) {
