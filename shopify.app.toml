@@ -41,7 +41,7 @@ api_version = "2026-07"
 # read_customers: powers the Inbox "New conversation" customer search.
 # read_orders: powers the Carts & orders page (abandoned checkouts + orders).
 # Note: phone numbers are Protected Customer Data — production needs a PCD grant.
-scopes = "read_customers,read_orders"
+scopes = "read_customers,read_orders,read_products,read_inventory"
 
 [auth]
 redirect_urls = [
