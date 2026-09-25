@@ -2,6 +2,7 @@ import type { CSSProperties } from 'react';
 
 import { Select } from '../../components/Select';
 import { TextInput } from '../../components/TextInput';
+import { useIsMobile } from '../../lib/responsive';
 import { CATEGORY_OPTIONS, LANGUAGE_OPTIONS, extractVariables } from './constants';
 import type { CoreErrors, CoreFields } from './validation';
 
@@ -33,6 +34,7 @@ export function TemplateCoreFields({
     errors: CoreErrors;
 }) {
     const vars = extractVariables(values.body);
+    const isMobile = useIsMobile();
 
     return (
         <s-stack direction="block" gap="base">
@@ -47,7 +49,7 @@ export function TemplateCoreFields({
                 {errors.name ? <s-text color="critical">{errors.name}</s-text> : null}
             </div>
 
-            <s-grid gridTemplateColumns="1fr 1fr" gap="base">
+            <s-grid gridTemplateColumns={isMobile ? '1fr' : '1fr 1fr'} gap="base">
                 <Select label="Category" value={values.category} onChange={(category) => onChange({ category })} options={CATEGORY_OPTIONS} />
                 <Select label="Language" value={values.language} onChange={(language) => onChange({ language })} options={LANGUAGE_OPTIONS} />
             </s-grid>

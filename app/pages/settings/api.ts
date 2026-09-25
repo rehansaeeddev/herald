@@ -1,8 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
-import { getSettings, patchConsent, patchSending, type ConsentSettings, type SendingSettings, type Settings } from '../../lib/endpoints/settings';
+import { getSettings, patchAssistant, patchConsent, patchSending, type AssistantSettings, type ConsentSettings, type SendingSettings, type Settings } from '../../lib/endpoints/settings';
 
-export type { Settings, GeneralSettings, WhatsappSettings, SendingSettings, ConsentSettings } from '../../lib/endpoints/settings';
+export type { Settings, GeneralSettings, WhatsappSettings, SendingSettings, ConsentSettings, AssistantSettings, BusinessDay } from '../../lib/endpoints/settings';
 
 /** Every category's current values (one grouped read). */
 export function useSettings() {
@@ -26,5 +26,15 @@ export function useSaveConsent() {
         mutationFn: (fields: Partial<ConsentSettings>) => patchConsent(fields),
         onSuccess: (data) =>
             queryClient.setQueryData(['settings'], (prev?: Settings) => (prev ? { ...prev, consent: data.consent } : prev)),
+    });
+}
+
+/** Save the AI-assistant category. */
+export function useSaveAssistant() {
+    const queryClient = useQueryClient();
+    return useMutation({
+        mutationFn: (fields: Partial<AssistantSettings>) => patchAssistant(fields),
+        onSuccess: (data) =>
+            queryClient.setQueryData(['settings'], (prev?: Settings) => (prev ? { ...prev, assistant: data.assistant } : prev)),
     });
 }

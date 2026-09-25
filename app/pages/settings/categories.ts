@@ -10,6 +10,7 @@ export const CATEGORIES: CategoryMeta[] = [
     { key: 'whatsapp', label: 'WhatsApp', icon: 'chat' },
     { key: 'sending', label: 'Sending', icon: 'send' },
     { key: 'consent', label: 'Customer consent', icon: 'person' },
+    { key: 'assistant', label: 'AI assistant', icon: 'chat' },
     { key: 'billing', label: 'Plan and billing', icon: 'credit-card' },
     { key: 'data', label: 'Data and privacy', icon: 'lock' },
     { key: 'resources', label: 'Resources', icon: 'clipboard' },

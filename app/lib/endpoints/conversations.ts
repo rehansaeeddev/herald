@@ -32,6 +32,10 @@ export interface ApiConversation {
     last_message_preview: string | null;
     last_message_at: string | null;
     tags: string[];
+    /** Set when the AI handed this chat to a human ("Needs you"); null once handled. */
+    ai_handoff_at: string | null;
+    /** An agent has silenced the bot on this chat. */
+    ai_paused: boolean;
     contact?: ApiContact;
 }
 
@@ -46,11 +50,38 @@ export interface ApiMessage {
     media_id: string | null;
     media_type: string | null;
     media_mime: string | null;
+    media_status: 'pending' | 'stored' | 'unavailable' | null;
+    /** A WhatsApp voice note (vs an uploaded audio file) — item 55. */
+    is_voice: boolean;
+    /** A document's original filename, for the download link — item 55. */
+    media_filename: string | null;
+    /** A customer's reaction attached to this message (👍 …); null if none — item 55. */
+    reaction_emoji: string | null;
+    /** Structured data for location / contacts messages; null otherwise — item 56. */
+    payload: LocationPayload | ContactsPayload | null;
     status: string;
     error_reason: string | null;
     wa_message_id: string | null;
     sent_at: string | null;
     created_at: string | null;
+}
+
+/** A shared pin (item 56). Fields are best-effort — a bare pin has only coords. */
+export interface LocationPayload {
+    latitude?: number;
+    longitude?: number;
+    name?: string;
+    address?: string;
+}
+
+export interface ContactCard {
+    name?: string;
+    phones?: { phone: string; wa_id?: string }[];
+}
+
+/** One or more shared contact cards (item 56). */
+export interface ContactsPayload {
+    contacts: ContactCard[];
 }
 
 interface Cursor {
@@ -85,8 +116,8 @@ export interface CustomerHit {
 }
 
 /** GET /conversations — one page of the conversation list. */
-export function listConversations(filters: { search?: string; unread?: boolean }, cursor: string | undefined, signal?: AbortSignal): Promise<ListPage> {
-    return api.get<ListPage>('/conversations', { params: { search: filters.search, unread: filters.unread, cursor, per_page: 30 }, signal });
+export function listConversations(filters: { search?: string; unread?: boolean; ai?: 'needs_you' | 'answered' }, cursor: string | undefined, signal?: AbortSignal): Promise<ListPage> {
+    return api.get<ListPage>('/conversations', { params: { search: filters.search, unread: filters.unread, ai: filters.ai, cursor, per_page: 30 }, signal });
 }
 
 /** GET /conversations/{id} — one page of a thread's messages (newest first). */
@@ -107,6 +138,11 @@ export function markConversationRead(id: string): Promise<void> {
 /** POST /conversations/{id}/opt-in — record the contact's marketing consent. */
 export function setConversationOptIn(id: string, optIn: boolean): Promise<void> {
     return api.post(`/conversations/${id}/opt-in`, { opt_in: optIn }).then(() => undefined);
+}
+
+/** POST /conversations/{id}/ai-pause — pause or resume the bot on one chat. */
+export function setConversationAiPause(id: string, paused: boolean): Promise<void> {
+    return api.post(`/conversations/${id}/ai-pause`, { paused }).then(() => undefined);
 }
 
 /** POST /conversations/{id}/messages — send a reply (JSON, or FormData for media). */

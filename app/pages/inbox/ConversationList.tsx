@@ -6,9 +6,9 @@ import { Avatar } from '../../components/Avatar';
 import { Dot } from '../../components/Dot';
 import { relativeTime } from './format';
 import { PANE_HEADER_STYLE, PANE_STYLE, SCROLL_STYLE, EMPTY_ILLUSTRATION } from './styles';
-import { displayName, useConversations, type ApiConversation, type ListFilters } from './api';
+import { displayName, useAiStatus, useConversations, type ApiConversation, type ListFilters } from './api';
 
-type Filter = 'all' | 'unread';
+type Filter = 'all' | 'unread' | 'needs_you' | 'answered';
 
 export function ConversationList({
     activeId,
@@ -38,7 +38,14 @@ export function ConversationList({
     // Under 3 chars we never search — the server returns the normal list anyway.
     const search = debounced.length >= 3 ? debounced : undefined;
 
-    const filters: ListFilters = { ...(search ? { search } : {}), ...(filter === 'unread' ? { unread: true } : {}) };
+    const aiEnabled = useAiStatus().data?.enabled ?? false;
+
+    const filters: ListFilters = {
+        ...(search ? { search } : {}),
+        ...(filter === 'unread' ? { unread: true } : {}),
+        ...(filter === 'needs_you' ? { ai: 'needs_you' as const } : {}),
+        ...(filter === 'answered' ? { ai: 'answered' as const } : {}),
+    };
     const { data, fetchNextPage, hasNextPage, isFetchingNextPage, isLoading } = useConversations(filters);
     const conversations = data?.pages.flatMap((page) => page.data) ?? [];
     const unreadCount = data?.pages[0]?.unread_count ?? 0;
@@ -80,18 +87,22 @@ export function ConversationList({
                     />
                     {shortHint ? <s-text color="subdued">Type at least 3 characters</s-text> : null}
                     <s-stack direction="inline" gap="small-300">
-                        <s-button
-                            variant={filter === 'all' ? 'primary' : 'tertiary'}
-                            onClick={() => setFilter('all')}
-                        >
+                        <s-button variant={filter === 'all' ? 'primary' : 'tertiary'} onClick={() => setFilter('all')}>
                             All
                         </s-button>
-                        <s-button
-                            variant={filter === 'unread' ? 'primary' : 'tertiary'}
-                            onClick={() => setFilter('unread')}
-                        >
+                        <s-button variant={filter === 'unread' ? 'primary' : 'tertiary'} onClick={() => setFilter('unread')}>
                             {`Unread · ${unreadCount}`}
                         </s-button>
+                        {aiEnabled ? (
+                            <>
+                                <s-button variant={filter === 'needs_you' ? 'primary' : 'tertiary'} onClick={() => setFilter('needs_you')}>
+                                    Needs you
+                                </s-button>
+                                <s-button variant={filter === 'answered' ? 'primary' : 'tertiary'} onClick={() => setFilter('answered')}>
+                                    Answered by AI
+                                </s-button>
+                            </>
+                        ) : null}
                     </s-stack>
                 </s-stack>
             </div>

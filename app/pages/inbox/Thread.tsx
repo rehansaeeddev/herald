@@ -8,17 +8,23 @@ import { Dot } from '../../components/Dot';
 import { MessageTicks } from '../../components/MessageTicks';
 import { Composer } from './Composer';
 import { MediaImage } from './MediaImage';
+import { MediaAudio, MediaDocument, MediaSticker, MediaVideo } from './MediaAttachment';
+import { mediaNoun, messageKind } from './messageKind';
 import { TemplatePicker } from './TemplatePicker';
 import { formatTime } from './format';
 import { PANE_HEADER_STYLE, PANE_STYLE, SCROLL_STYLE } from './styles';
 import {
     displayName,
+    useAiPause,
+    useAiStatus,
     useMarkRead,
     useReply,
     useResolve,
     useThread,
     type ApiMessage,
     type ApiTemplate,
+    type ContactsPayload,
+    type LocationPayload,
     type ReplyPayload,
 } from './api';
 
@@ -37,6 +43,8 @@ export function Thread({ conversationId }: { conversationId: string | null }) {
     const resolve = useResolve();
     const markRead = useMarkRead();
     const reply = useReply();
+    const aiStatus = useAiStatus();
+    const aiPause = useAiPause();
     const queryClient = useQueryClient();
 
     const pages = data?.pages ?? [];
@@ -181,6 +189,23 @@ export function Thread({ conversationId }: { conversationId: string | null }) {
                                 View profile
                             </s-button>
                         ) : null}
+                        {aiStatus.data?.enabled ? (
+                            <s-button
+                                variant="tertiary"
+                                onClick={() =>
+                                    aiPause.mutate(
+                                        { id: conversation.id, paused: !conversation.ai_paused },
+                                        {
+                                            onSuccess: () => toastSuccess(conversation.ai_paused ? 'AI resumed for this chat.' : 'AI paused for this chat.'),
+                                            onError: () => toastError('Could not update the assistant.'),
+                                        },
+                                    )
+                                }
+                                loading={aiPause.isPending || undefined}
+                            >
+                                {conversation.ai_paused ? 'Resume AI' : 'Pause AI'}
+                            </s-button>
+                        ) : null}
                         <s-button
                             onClick={() =>
                                 resolve.mutate(conversation.id, {
@@ -248,6 +273,8 @@ export function Thread({ conversationId }: { conversationId: string | null }) {
             </div>
 
             <Composer
+                conversationId={conversation.id}
+                aiEnabled={aiStatus.data?.enabled ?? false}
                 windowOpen={conversation.window_open}
                 windowExpiresAt={conversation.window_expires_at}
                 sending={reply.isPending}
@@ -289,6 +316,26 @@ function MessageBubble({ message }: { message: ApiMessage }) {
                 <span>{formatTime(message.created_at)}</span>
                 {outgoing ? <MessageTicks status={message.status} /> : null}
             </div>
+            {message.reaction_emoji ? (
+                // The customer's reaction, attached to the message it targets (item 55).
+                <div
+                    style={{ display: 'flex', justifyContent: outgoing ? 'flex-end' : 'flex-start', marginTop: 2 }}
+                    aria-label={`Reacted ${message.reaction_emoji}`}
+                >
+                    <span
+                        style={{
+                            fontSize: 15,
+                            lineHeight: 1,
+                            padding: '2px 6px',
+                            borderRadius: 999,
+                            background: 'var(--p-color-bg-surface-secondary, #f1f1f1)',
+                            border: '1px solid var(--p-color-border, #e1e1e1)',
+                        }}
+                    >
+                        {message.reaction_emoji}
+                    </span>
+                </div>
+            ) : null}
         </Bubble>
     );
 }
@@ -312,13 +359,69 @@ function PendingBubble({ message, onRetry }: { message: PendingMessage; onRetry:
 }
 
 function MessageBody({ message }: { message: ApiMessage }) {
-    if (message.media_id && message.media_type === 'image') {
-        return <MediaImage id={message.media_id} />;
+    switch (messageKind(message)) {
+        case 'location':
+            return <LocationBody payload={message.payload as LocationPayload} />;
+        case 'contacts':
+            return <ContactsBody payload={message.payload as ContactsPayload} />;
+        case 'media-unavailable':
+            return <s-text color="subdued">{`This ${mediaNoun(message.media_type, message.is_voice)} is no longer available.`}</s-text>;
+        case 'image':
+            return <MediaImage id={message.media_id!} />;
+        case 'sticker':
+            return <MediaSticker id={message.media_id!} />;
+        case 'audio':
+            return <MediaAudio id={message.media_id!} isVoice={message.is_voice} />;
+        case 'video':
+            return <MediaVideo id={message.media_id!} />;
+        case 'document':
+            return <MediaDocument id={message.media_id!} filename={message.media_filename} caption={message.body} />;
+        case 'media-other':
+            return <s-badge>{`${message.media_type ?? 'file'} attachment`}</s-badge>;
+        default:
+            return <span>{message.body ?? (message.template_name ? `Template: ${message.template_name}` : '')}</span>;
     }
-    if (message.media_id) {
-        return <s-badge>{`${message.media_type ?? 'file'} attachment`}</s-badge>;
-    }
-    return <span>{message.body ?? (message.template_name ? `Template: ${message.template_name}` : '')}</span>;
+}
+
+function LocationBody({ payload }: { payload: LocationPayload }) {
+    const label = payload.name || payload.address || 'Shared location';
+    const hasCoords = payload.latitude != null && payload.longitude != null;
+    const maps = hasCoords ? `https://www.google.com/maps/search/?api=1&query=${payload.latitude},${payload.longitude}` : undefined;
+    return (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+            <span style={{ fontWeight: 600 }}>📍 {label}</span>
+            {payload.address && payload.address !== label ? (
+                <span style={{ color: '#6d7175', fontSize: 13 }}>{payload.address}</span>
+            ) : null}
+            {maps ? (
+                <s-link href={maps} target="_blank">
+                    Open in Maps
+                </s-link>
+            ) : null}
+        </div>
+    );
+}
+
+function ContactsBody({ payload }: { payload: ContactsPayload }) {
+    const cards = payload.contacts ?? [];
+    return (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            {cards.map((card, i) => (
+                <div key={i} style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                    <span style={{ fontWeight: 600 }}>👤 {card.name || 'Contact'}</span>
+                    {(card.phones ?? []).map((phone, j) => {
+                        // wa.me needs digits only; fall back to the raw number stripped.
+                        const wa = phone.wa_id ?? phone.phone.replace(/[^0-9]/g, '');
+                        return (
+                            <s-link key={j} href={`https://wa.me/${wa}`} target="_blank">
+                                {phone.phone}
+                            </s-link>
+                        );
+                    })}
+                </div>
+            ))}
+        </div>
+    );
 }
 
 function Placeholder({ text }: { text: string }) {

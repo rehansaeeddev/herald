@@ -15,13 +15,15 @@ import {
     replyToConversation,
     resolveConversation,
     searchCustomers,
+    setConversationAiPause,
     setConversationOptIn,
     type ApiContact,
     type ReplyPayload,
 } from '../../lib/endpoints/conversations';
 import { listTemplates } from '../../lib/endpoints/templates';
+import { getAiStatus, suggestReply } from '../../lib/endpoints/ai';
 
-export type { ApiContact, ApiConversation, ApiMessage, ListPage, ThreadPage, ReplyPayload, CustomerHit } from '../../lib/endpoints/conversations';
+export type { ApiContact, ApiConversation, ApiMessage, ListPage, ThreadPage, ReplyPayload, CustomerHit, LocationPayload, ContactsPayload, ContactCard } from '../../lib/endpoints/conversations';
 
 // Template shape lives in one place (lib/endpoints/templates.ts). The picker
 // reads a subset of `Template`; these aliases keep its existing import sites.
@@ -34,6 +36,8 @@ export interface ListFilters {
     /** Only sent when >= 3 chars (the server also enforces the minimum). */
     search?: string;
     unread?: true;
+    /** AI review filters (item 63). */
+    ai?: 'needs_you' | 'answered';
 }
 
 export function useConversations(filters: ListFilters) {
@@ -107,6 +111,31 @@ export function useApprovedTemplates() {
         queryFn: () => listTemplates({ per_page: 100 }),
         select: (templates) => templates.filter((template) => template.can_send),
         staleTime: 60_000,
+    });
+}
+
+/** Whether AI features (the Suggest-a-reply button) should show. Cached; no poll. */
+export function useAiStatus() {
+    return useQuery({
+        queryKey: ['ai', 'status'],
+        queryFn: ({ signal }) => getAiStatus(signal),
+        staleTime: 5 * 60_000,
+    });
+}
+
+/** Draft a reply for a conversation (human-in-loop; nothing is sent). */
+export function useSuggestReply() {
+    return useMutation({
+        mutationFn: (id: string) => suggestReply(id),
+    });
+}
+
+/** Pause or resume the bot on one conversation (item 63). */
+export function useAiPause() {
+    const queryClient = useQueryClient();
+    return useMutation({
+        mutationFn: (vars: { id: string; paused: boolean }) => setConversationAiPause(vars.id, vars.paused),
+        onSuccess: (_result, vars) => queryClient.invalidateQueries({ queryKey: ['thread', vars.id] }),
     });
 }
 
