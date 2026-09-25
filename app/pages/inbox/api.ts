@@ -20,6 +20,7 @@ import {
     type ReplyPayload,
 } from '../../lib/endpoints/conversations';
 import { listTemplates } from '../../lib/endpoints/templates';
+import { getAiStatus, suggestReply } from '../../lib/endpoints/ai';
 
 export type { ApiContact, ApiConversation, ApiMessage, ListPage, ThreadPage, ReplyPayload, CustomerHit } from '../../lib/endpoints/conversations';
 
@@ -107,6 +108,22 @@ export function useApprovedTemplates() {
         queryFn: () => listTemplates({ per_page: 100 }),
         select: (templates) => templates.filter((template) => template.can_send),
         staleTime: 60_000,
+    });
+}
+
+/** Whether AI features (the Suggest-a-reply button) should show. Cached; no poll. */
+export function useAiStatus() {
+    return useQuery({
+        queryKey: ['ai', 'status'],
+        queryFn: ({ signal }) => getAiStatus(signal),
+        staleTime: 5 * 60_000,
+    });
+}
+
+/** Draft a reply for a conversation (human-in-loop; nothing is sent). */
+export function useSuggestReply() {
+    return useMutation({
+        mutationFn: (id: string) => suggestReply(id),
     });
 }
 

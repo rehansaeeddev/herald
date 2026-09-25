@@ -13,6 +13,7 @@ import { formatTime } from './format';
 import { PANE_HEADER_STYLE, PANE_STYLE, SCROLL_STYLE } from './styles';
 import {
     displayName,
+    useAiStatus,
     useMarkRead,
     useReply,
     useResolve,
@@ -37,6 +38,7 @@ export function Thread({ conversationId }: { conversationId: string | null }) {
     const resolve = useResolve();
     const markRead = useMarkRead();
     const reply = useReply();
+    const aiStatus = useAiStatus();
     const queryClient = useQueryClient();
 
     const pages = data?.pages ?? [];
@@ -248,6 +250,8 @@ export function Thread({ conversationId }: { conversationId: string | null }) {
             </div>
 
             <Composer
+                conversationId={conversation.id}
+                aiEnabled={aiStatus.data?.enabled ?? false}
                 windowOpen={conversation.window_open}
                 windowExpiresAt={conversation.window_expires_at}
                 sending={reply.isPending}

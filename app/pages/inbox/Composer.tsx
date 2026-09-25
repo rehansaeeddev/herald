@@ -1,6 +1,7 @@
 import { useRef, type KeyboardEvent } from 'react';
 
-import { toastError } from '../../lib/toast';
+import { toastError, toastSuccess } from '../../lib/toast';
+import { useSuggestReply } from './api';
 import { windowLabel } from './format';
 
 /**
@@ -10,6 +11,8 @@ import { windowLabel } from './format';
  * as the re-engagement path. Enter sends, Shift+Enter is a newline.
  */
 export function Composer({
+    conversationId,
+    aiEnabled,
     windowOpen,
     windowExpiresAt,
     sending,
@@ -17,6 +20,8 @@ export function Composer({
     onSendMedia,
     templateModalId,
 }: {
+    conversationId: string;
+    aiEnabled: boolean;
     windowOpen: boolean;
     windowExpiresAt: string | null;
     sending: boolean;
@@ -26,6 +31,31 @@ export function Composer({
 }) {
     const textRef = useRef<HTMLTextAreaElement>(null);
     const fileRef = useRef<HTMLInputElement>(null);
+    const suggestion = useSuggestReply();
+
+    // Ask the AI for a draft and drop it into the textarea for the agent to
+    // review/edit/send. Nothing is sent automatically (human-in-loop).
+    function suggest() {
+        suggestion.mutate(conversationId, {
+            onSuccess: (result) => {
+                const el = textRef.current;
+                if (result.reply.trim() !== '') {
+                    if (el) {
+                        el.value = result.reply;
+                        el.focus();
+                    }
+                    toastSuccess(
+                        result.handoff
+                            ? "Draft added — the AI wasn't fully confident, so review it before sending."
+                            : 'Draft added — review before sending.',
+                    );
+                } else {
+                    toastError("The AI couldn't draft a reply here — please answer manually.");
+                }
+            },
+            onError: () => toastError('Could not get a suggestion. Please try again.'),
+        });
+    }
 
     function onPickFile(event: React.ChangeEvent<HTMLInputElement>) {
         const file = event.target.files?.[0];
@@ -64,6 +94,16 @@ export function Composer({
                 {hint ? <s-text color="subdued">{hint}</s-text> : null}
 
                 <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                    {aiEnabled ? (
+                        <s-button
+                            variant="tertiary"
+                            onClick={suggest}
+                            disabled={!windowOpen || suggestion.isPending || undefined}
+                            loading={suggestion.isPending || undefined}
+                        >
+                            ✨ Suggest reply
+                        </s-button>
+                    ) : null}
                     <s-button variant="tertiary" command="show" commandFor={templateModalId}>
                         Templates
                     </s-button>

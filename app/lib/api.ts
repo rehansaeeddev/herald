@@ -78,6 +78,9 @@ export interface ApiRequestOptions {
     signal?: AbortSignal;
     /** Per-request timeout; defaults to 30s (60s for paginate/bulk reads). */
     timeoutMs?: number;
+    /** API prefix; defaults to /api/herald. Set to /api/ai for the AI surface.
+     *  Must stay a relative path so App Bridge keeps injecting the session token. */
+    base?: string;
 }
 
 export async function apiFetch<T>(path: string, options: ApiRequestOptions = {}): Promise<T> {
@@ -133,7 +136,7 @@ async function requestWithRetries<T>(path: string, options: ApiRequestOptions): 
 }
 
 async function doFetch(path: string, options: ApiRequestOptions): Promise<Response> {
-    const url = API_BASE + path + buildQuery(options.params);
+    const url = (options.base ?? API_BASE) + path + buildQuery(options.params);
     const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
 
     const timeoutController = new AbortController();
