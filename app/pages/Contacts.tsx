@@ -8,6 +8,7 @@ import { ApiError } from '../lib/api';
 import { Select } from '../components/Select';
 import { TextInput } from '../components/TextInput';
 import { MobileCard, MobileCardList } from '../components/MobileCard';
+import { Toolbar } from '../components/Toolbar';
 import { useIsMobile } from '../lib/responsive';
 import { useShop } from '../lib/hooks/useShop';
 import { relTime } from './dashboard/format';
@@ -148,7 +149,7 @@ export default function Contacts() {
 
                 <s-section>
                     <s-stack direction="block" gap="base">
-                        <s-stack direction="inline" gap="small-300">
+                        <Toolbar gap={8}>
                             {TABS.map((entry, index) => (
                                 <s-button
                                     key={entry.label}
@@ -158,26 +159,26 @@ export default function Contacts() {
                                     {`${entry.label} ${counts[entry.key === 'all' ? 'all' : (entry.key as 'subscribed' | 'unsubscribed' | 'none')].toLocaleString()}`}
                                 </s-button>
                             ))}
-                        </s-stack>
+                        </Toolbar>
 
-                        <s-stack direction="inline" gap="base" alignItems="end">
-                            <div style={{ flex: 1, minWidth: 0 }}>
+                        <Toolbar align="end">
+                            <div style={{ flex: '1 1 240px', minWidth: 0 }}>
                                 <TextInput label="Search contacts" labelHidden value={query} onChange={setQuery} placeholder="Search by name or phone" />
                                 {shortHint ? <s-text color="subdued">Type at least 3 characters</s-text> : null}
                             </div>
                             <Select label="Sort" value={sort} onChange={setSort} options={SORT_OPTIONS} />
-                        </s-stack>
+                        </Toolbar>
 
                         {selected.size > 0 ? (
-                            <s-stack direction="inline" justifyContent="space-between" alignItems="center" gap="base">
+                            <Toolbar justify="space-between">
                                 <s-text>{`${selected.size} selected`}</s-text>
-                                <s-stack direction="inline" gap="small">
+                                <Toolbar gap={8}>
                                     <s-button variant="tertiary" onClick={() => setSelected(new Set())}>Clear</s-button>
                                     <s-button onClick={() => setAttestOpen(true)}>Mark subscribed</s-button>
                                     <s-button onClick={() => markConsent('unsubscribed')} loading={setConsent.isPending || undefined}>Unsubscribe</s-button>
                                     <s-button variant="primary" onClick={() => navigate('/campaigns')}>Send broadcast</s-button>
-                                </s-stack>
-                            </s-stack>
+                                </Toolbar>
+                            </Toolbar>
                         ) : (
                             <s-text color="subdued">{total.toLocaleString()} contact{total === 1 ? '' : 's'}</s-text>
                         )}

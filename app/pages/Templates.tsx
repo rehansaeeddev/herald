@@ -12,6 +12,7 @@ import { useSyncTemplates, useTemplates, type ApiTemplate } from './templates/ap
 import { CreateTemplateModal } from './templates/CreateTemplateModal';
 import { BulkDeleteModal } from './templates/BulkDeleteModal';
 import { MobileCard, MobileCardList } from '../components/MobileCard';
+import { Toolbar } from '../components/Toolbar';
 import { useIsMobile } from '../lib/responsive';
 
 type SortValue = 'updated_desc' | 'updated_asc' | 'name_asc' | 'name_desc' | 'used_desc' | 'used_asc';
@@ -147,7 +148,7 @@ export default function Templates() {
 
                 <s-section>
                     <s-stack direction="block" gap="base">
-                        <s-stack direction="inline" gap="small-300">
+                        <Toolbar gap={8}>
                             {STATUS_TABS.map((entry, index) => (
                                 <s-button
                                     key={entry.label}
@@ -157,27 +158,27 @@ export default function Templates() {
                                     {`${entry.label} ${counts[index]}`}
                                 </s-button>
                             ))}
-                        </s-stack>
+                        </Toolbar>
 
-                        <s-stack direction="inline" gap="base" alignItems="end">
-                            <div style={{ flex: 1, minWidth: 0 }}>
+                        <Toolbar align="end">
+                            <div style={{ flex: '1 1 240px', minWidth: 0 }}>
                                 <TextInput label="Search templates" labelHidden value={query} onChange={setQuery} placeholder="Search by name or message" />
                             </div>
                             <Select label="Sort" value={sort} onChange={(value) => setSort(value as SortValue)} options={SORT_OPTIONS} />
-                        </s-stack>
+                        </Toolbar>
 
                         {selected.size > 0 ? (
-                            <s-stack direction="inline" justifyContent="space-between" alignItems="center" gap="base">
+                            <Toolbar justify="space-between">
                                 <s-text>{`${selected.size} selected`}</s-text>
-                                <s-stack direction="inline" gap="small">
+                                <Toolbar gap={8}>
                                     <s-button variant="tertiary" onClick={() => setSelected(new Set())}>
                                         Clear
                                     </s-button>
                                     <s-button variant="primary" tone="critical" onClick={() => setBulkOpen(true)}>
                                         Delete
                                     </s-button>
-                                </s-stack>
-                            </s-stack>
+                                </Toolbar>
+                            </Toolbar>
                         ) : null}
 
                         {isLoading ? (
