@@ -30,16 +30,37 @@ export interface ConsentSettings {
     require_opt_in: boolean;
 }
 
+export interface BusinessDay {
+    open: string; // "HH:MM"
+    close: string; // "HH:MM"
+}
+
+export interface AssistantSettings {
+    mode: 'off' | 'suggest' | 'auto';
+    away: boolean;
+    confidence: 'cautious' | 'balanced' | 'confident';
+    /** Keyed by mon..sun; a missing day = closed. Null = no schedule set. */
+    business_hours: Record<string, BusinessDay> | null;
+    holding_enabled: boolean;
+    holding_message: string | null;
+    greeting: string | null;
+    knowledge: string | null;
+    daily_cap: number;
+    per_conversation_cap: number;
+    kill: boolean;
+}
+
 export interface Settings {
     connected: boolean;
     general: GeneralSettings;
     whatsapp: WhatsappSettings;
     sending: SendingSettings;
     consent: ConsentSettings;
+    assistant: AssistantSettings;
 }
 
 /** Only these categories accept a save. */
-export type EditableCategory = 'sending' | 'consent';
+export type EditableCategory = 'sending' | 'consent' | 'assistant';
 
 /** GET /settings — every category's current values. */
 export function getSettings(): Promise<Settings> {
@@ -53,4 +74,8 @@ export function patchSending(fields: Partial<SendingSettings>): Promise<{ sendin
 
 export function patchConsent(fields: Partial<ConsentSettings>): Promise<{ consent: ConsentSettings }> {
     return api.patch<{ consent: ConsentSettings }>('/settings/consent', fields);
+}
+
+export function patchAssistant(fields: Partial<AssistantSettings>): Promise<{ assistant: AssistantSettings }> {
+    return api.patch<{ assistant: AssistantSettings }>('/settings/assistant', fields);
 }
