@@ -36,6 +36,15 @@ api_version = "2026-07"
   uri = "/webhooks/orders"
   topics = [ "orders/create", "orders/paid", "orders/updated" ]
 
+  # Catalog mirror: keep the local products/variants copy fresh (item 65).
+  [[webhooks.subscriptions]]
+  uri = "/webhooks/products"
+  topics = [ "products/create", "products/update", "products/delete" ]
+
+  [[webhooks.subscriptions]]
+  uri = "/webhooks/inventory"
+  topics = [ "inventory_levels/update" ]
+
 [access_scopes]
 # Learn more at https://shopify.dev/docs/apps/tools/cli/configuration#access_scopes
 # read_customers: powers the Inbox "New conversation" customer search.

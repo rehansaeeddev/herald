@@ -201,7 +201,6 @@ export function Thread({ conversationId }: { conversationId: string | null }) {
                                         },
                                     )
                                 }
-                                loading={aiPause.isPending || undefined}
                             >
                                 {conversation.ai_paused ? 'Resume AI' : 'Pause AI'}
                             </s-button>
