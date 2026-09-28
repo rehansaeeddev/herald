@@ -6,7 +6,7 @@
  * who leaves this tab open all day isn't hammering session tokens. The list
  * polls slower than the open thread. Shapes live in lib/endpoints/conversations.ts.
  */
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type InfiniteData } from '@tanstack/react-query';
 
 import {
     getThread,
@@ -19,6 +19,7 @@ import {
     setConversationOptIn,
     type ApiContact,
     type ReplyPayload,
+    type ThreadPage,
 } from '../../lib/endpoints/conversations';
 import { listTemplates } from '../../lib/endpoints/templates';
 import { getAiStatus, suggestReply } from '../../lib/endpoints/ai';
@@ -130,12 +131,39 @@ export function useSuggestReply() {
     });
 }
 
-/** Pause or resume the bot on one conversation (item 63). */
+/** Pause or resume the bot on one conversation (item 63).
+ *
+ * Optimistic: the toggle flips `ai_paused` in the thread cache immediately so it
+ * feels instant even over a slow tunnel, then reconciles with the server. If the
+ * request fails, the previous state is restored (the caller shows the error). */
 export function useAiPause() {
     const queryClient = useQueryClient();
     return useMutation({
         mutationFn: (vars: { id: string; paused: boolean }) => setConversationAiPause(vars.id, vars.paused),
-        onSuccess: (_result, vars) => queryClient.invalidateQueries({ queryKey: ['thread', vars.id] }),
+        onMutate: async (vars) => {
+            const key = ['thread', vars.id];
+            // Don't let an in-flight refetch clobber our optimistic write.
+            await queryClient.cancelQueries({ queryKey: key });
+            const previous = queryClient.getQueryData<InfiniteData<ThreadPage>>(key);
+            queryClient.setQueryData<InfiniteData<ThreadPage>>(key, (old) =>
+                old
+                    ? {
+                          ...old,
+                          pages: old.pages.map((page) =>
+                              page.conversation ? { ...page, conversation: { ...page.conversation, ai_paused: vars.paused } } : page,
+                          ),
+                      }
+                    : old,
+            );
+            return { key, previous };
+        },
+        onError: (_error, _vars, context) => {
+            if (context?.previous !== undefined) {
+                queryClient.setQueryData(context.key, context.previous);
+            }
+        },
+        // Reconcile with the server's truth once the write settles.
+        onSettled: (_result, _error, vars) => queryClient.invalidateQueries({ queryKey: ['thread', vars.id] }),
     });
 }
 
