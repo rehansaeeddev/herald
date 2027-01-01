@@ -1,8 +1,8 @@
 # Learn more about configuring your app at https://shopify.dev/docs/apps/tools/cli/configuration
 
-client_id = "5fe819b2ab5d72c8133e106bfb079c57"
+client_id = "YOUR-CLIENT-ID"
 name = "Herald"
-application_url = "https://liquid-salad-idealness.ngrok-free.dev"
+application_url = "https://YOUR-NGROK-DOMAIN"
 embedded = true
 
 [build]
@@ -54,7 +54,7 @@ scopes = "read_customers,read_orders,read_products,read_inventory"
 
 [auth]
 redirect_urls = [
-  "https://liquid-salad-idealness.ngrok-free.dev/api/auth",
-  "https://liquid-salad-idealness.ngrok-free.dev/auth/callback",
-  "https://liquid-salad-idealness.ngrok-free.dev/auth/shopify/callback"
+  "https://YOUR-NGROK-DOMAIN/api/auth",
+  "https://YOUR-NGROK-DOMAIN/auth/callback",
+  "https://YOUR-NGROK-DOMAIN/auth/shopify/callback"
 ]

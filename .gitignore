@@ -39,3 +39,6 @@ seed-demo.mjs
 
 # Vite build output (copied into the backend's public/frontend)
 /dist
+
+# Real Shopify app config (client ID, tunnel URL). Copy shopify.app.toml.example.
+/shopify.app.toml
