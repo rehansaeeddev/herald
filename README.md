@@ -1,147 +1,101 @@
-# Herald frontend (React SPA)
+# Herald (frontend)
 
-The **frontend** for **Herald**, a Shopify embedded app for WhatsApp
-(inbox, carts & orders, automations, campaigns). This is a client-rendered
-single-page app; all data comes from the Laravel backend's `/api/herald/*`.
+Herald is a Shopify app that lets a store talk to its customers on WhatsApp. Merchants can answer chats, recover abandoned carts, confirm cash-on-delivery orders and send campaigns without leaving the Shopify admin. This repo is the React frontend, and the Laravel API is in [Herald-Backend](https://github.com/rehansaeeddev/Herald-Backend).
 
-## Look at it
+## Status: paused
 
-Two ways to see the frontend. All commands run from the **`Herald fullstack`**
-folder that holds both repos.
+Development is paused. Herald was **not launched on the Shopify App Store**.
 
-### Quick — local harness (no admin, no tunnel)
+**Finished**
 
-Renders a page with **mock data** so you see layout and components without the
-Shopify admin. It stubs App Bridge and mocks the `/api/herald/*` API, so it does
-**not** show the admin sidebar nav, real shop data, or the session-token'd API —
-use the admin route for those.
+- All main pages, connected to the real backend API
+- Shopify sign-in with session tokens, and the app running inside the Shopify admin
+- Inbox, contacts, segments, templates, campaigns, automations, carts and orders, and analytics
+- AI reply suggestions and automatic replies while the team is away
+- Type checks, unit tests and a production build in CI
 
-```bash
-cd Herald && npm run build && cd "../herald backend laravel" && php artisan serve --port=8000
-```
+**Not finished**
 
-Then open, changing the hash to pick the page:
+- **WhatsApp signup:** there is a known unfinished fix. The signup button uses Meta's Graph API v23.0, while the backend uses v26.0. The two still need to be aligned.
+- **Billing:** the page and backend flow exist, but no plans or prices are set, and plan limits are not enforced.
+- **Launch work:** Shopify approval for protected customer data, production hosting, final deployment and App Store submission.
+- **Not built:** a dedicated AI chatbot page, creating template headers, linking revenue to campaigns, exporting all contacts, and browser end-to-end tests.
 
-```
-http://localhost:8000/frontend/__harness.html#/            (Dashboard)
-http://localhost:8000/frontend/__harness.html#/inbox
-http://localhost:8000/frontend/__harness.html#/connection
-http://localhost:8000/frontend/__harness.html#/templates
-http://localhost:8000/frontend/__harness.html#/segments
-http://localhost:8000/frontend/__harness.html#/activity
-```
+The full roadmap is in the backend's [TASKS.md](https://github.com/rehansaeeddev/Herald-Backend/blob/main/TASKS.md).
 
-### Real — Shopify admin (the actual embedded app)
+## Features
 
-The full thing: App Bridge, the sidebar nav, real shop data, session tokens.
+- **Inbox:** read and answer WhatsApp chats, send media and templates, and see when the 24-hour reply window is closed.
+- **AI help in the inbox:** suggest a reply, pause the AI for one chat, and filter chats that need a person.
+- **Contacts and segments:** search contacts, import a CSV, manage consent, and group customers by orders, spend or tag.
+- **Templates:** create, edit, submit and test WhatsApp message templates with a phone preview.
+- **Campaigns:** send now or schedule, with variables filled in for each contact.
+- **Automations:** send messages after an abandoned cart, a new order or a fulfilled order.
+- **Carts and orders:** send cart recovery messages and cash-on-delivery confirmations.
+- **Dashboard, activity log and analytics:** message, cart recovery and system health data from the store's own records.
+- **Setup guide and settings:** connect WhatsApp, and set quiet hours, consent rules and the AI assistant.
 
-```bash
-cd Herald && npm run build && cd "../herald backend laravel" && php artisan serve --port=8000
-```
+## Tech stack
 
-In a second terminal, start the tunnel (its domain is already `APP_URL` in the
-backend `.env` and `application_url` in `shopify.app.toml`, so no reconfig):
+- React 19, TypeScript and React Router 7
+- TanStack Query for data loading and caching
+- Vite 8 for builds, Vitest and Testing Library for tests
+- Shopify Polaris web components and App Bridge
 
-```bash
-ngrok http 8000 --url=https://liquid-salad-idealness.ngrok-free.dev
-```
+## How the two repos work together
 
-Then open the app in the admin (store `oveelab`):
+| Repo | Job |
+|---|---|
+| **herald** (this one) | The user interface |
+| **[Herald-Backend](https://github.com/rehansaeeddev/Herald-Backend)** | The API, database, webhooks, message sending and AI |
 
-```
-https://admin.shopify.com/store/oveelab/apps/5fe819b2ab5d72c8133e106bfb079c57
-```
+1. `npm run build` builds this app and copies it into the backend's `public/frontend` folder.
+2. Laravel serves that build inside the Shopify admin.
+3. The app calls the backend at `/api/herald/*` and `/api/ai/*`. Shopify App Bridge adds a session token to each request.
 
-### Watch mode (iterate on the UI)
+Both parts must come from the same web address, because App Bridge only adds the token to same-origin requests.
 
-Rebuilds into the backend's `public/frontend` on every change — refresh the admin
-tab (or the harness) to see it. Leave Laravel running from above.
+## How to run it
 
-```bash
-cd Herald && npm run dev:serve
-```
+You need Node 22.22.2 or newer, PHP 8.3 or newer, and Composer.
 
-## One repo per side (locked)
-
-- **`Herald`** (this repo) = **frontend only** — the React SPA source. No
-  backend code lives here.
-- **`herald backend laravel`** (separate repo) = **backend only** — the Laravel
-  API and the embedded shell that serves this build.
-
-The two never share a folder. This repo builds to a local `dist/`, and a copy
-step drops that build into the backend's `public/frontend/` (see below). The
-backend's embedded shell reads the build's manifest and injects the entry chunk.
-
-## Stack
-
-- **React 19** + **React Router 7** (`createBrowserRouter`, client SPA, basename
-  `/app`) + **TypeScript** + **Vite 8**.
-- **Polaris web components** (`<s-page>`, `<s-section>`, …) and **App Bridge**
-  are loaded from Shopify's CDN by the backend shell — *not* the `@shopify/polaris`
-  React package. In JSX they are custom elements (typed in `app/types/shopify.d.ts`).
-- App Bridge auto-injects the Shopify session token on same-origin `fetch`, which
-  is why the SPA must be served from the backend's own origin, never a separate CDN.
-
-## Layout
-
-```
-app/
-  main.tsx            createBrowserRouter (basename /app) + mount
-  index.css           minimal reset
-  layout/AppLayout.tsx  <ui-nav-menu> + <Outlet/>; intercepts plain nav clicks
-  components/ErrorBoundary.tsx
-  pages/*.tsx         one per route (currently stubs, ported one at a time)
-  types/shopify.d.ts  JSX types for <s-*> / <ui-*> custom elements
-scripts/copy-build.mjs  copies dist → backend public/frontend + build-info.json
-vite.config.ts        base /frontend/, manifest.json, entry app/main.tsx
-```
-
-## Build & local dev
+Clone both repos into one folder. The folder names matter, because the build is copied to `../herald backend laravel`:
 
 ```bash
+git clone https://github.com/rehansaeeddev/herald.git Herald
+git clone https://github.com/rehansaeeddev/Herald-Backend.git "herald backend laravel"
+```
+
+Set up the backend with the steps in [its README](https://github.com/rehansaeeddev/Herald-Backend#how-to-run-it). Then build the frontend:
+
+```bash
+cd Herald
 npm install
-npm run build        # build dist/ and copy it into the backend's public/frontend
-npm run dev:serve    # vite build --watch: rebuild + recopy on every change
+npm run build
 ```
 
-- **`build`** writes `dist/` (with `manifest.json`) and, via a Vite `closeBundle`
-  plugin, copies it into the backend and writes `build-info.json` (the frontend
-  git short SHA — the backend stamps it into the shell as a meta tag).
-- The copy destination is `$HERALD_BACKEND_PUBLIC`, else the sibling
-  `../herald backend laravel/public/frontend`. Set the env var if your backend
-  lives elsewhere.
-- `dist/` is gitignored — it is build output, never committed.
-
-To see the app, run the backend (`php artisan serve`) and open it inside Shopify
-admin. App Bridge redirects out of any non-admin top-level window, so the shell
-only renders fully inside a real embedded context.
-
-## Porting from the Node/Remix app
-
-This branch is based on the last Node/Remix commit, tagged **`port-base-f77cff6`**.
-The original Remix source (routes, loaders, custom components, CSS) is preserved
-in history at that tag — read an original with, e.g.:
+**Quick preview with sample data.** This needs no Shopify account:
 
 ```bash
-git show port-base-f77cff6:app/routes/app.connection.tsx
+cd "../herald backend laravel"
+php artisan serve --port=8000
 ```
 
-Pages are **converted, not redrawn** — same layout, columns, filters, forms, and
-wording. Remix loaders/actions become `fetch` calls; Polaris React components
-become the matching web components; custom components, CSS, and pure logic are
-reused as-is.
+Open `http://localhost:8000/frontend/__harness.html#/inbox`. Change `inbox` to another page name, such as `templates` or `campaigns`.
 
-**Port order:** Connection → Inbox → Dashboard → Templates → Segments → Contacts
-→ Campaigns → Automations (+ builder) → Templates editor. **Carts & orders** and
-**Settings** are last (both need new backend endpoints).
+**Inside the Shopify admin.** Copy `shopify.app.toml.example` to `shopify.app.toml` and add your own client ID and tunnel address. Then follow the [development guide](docs/development.md).
 
-## Continuous integration
+### Checks
 
-`.github/workflows/ci.yml` runs on every push and pull request:
+```bash
+npm run typecheck
+npm run test
+npm run build
+```
 
-- **`npm run typecheck`** — `tsc --noEmit`.
-- **`npm run test`** — the Vitest unit suite.
-- **`npm run build`** — a production `vite build`, so a broken bundle fails the
-  pipeline rather than only failing at deploy time.
+## More documentation
 
-Keep it green before merging.
+- [Development guide](docs/development.md): local preview, Shopify admin setup, watch mode and the move from Remix
+- [Architecture](docs/architecture.md): repo rules, stack details and folder layout
+- [Responsive design](docs/designs/responsive.md)
+- [Polaris component mapping](docs/polaris-mapping.md)
